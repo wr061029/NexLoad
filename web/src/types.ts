@@ -126,3 +126,27 @@ export interface MirrorTestResult {
   elapsed_ms: number
   error: string
 }
+
+/* ---------------- 文件管理 ---------------- */
+
+export interface FileItem {
+  name: string
+  path: string
+  is_dir: boolean
+  size: number
+  mtime: number
+}
+
+export interface FileCache {
+  size: number
+  files: number
+}
+
+export interface FileListing {
+  path: string
+  root: string
+  items: FileItem[]
+  count: number
+  size: number
+  cache: FileCache
+}

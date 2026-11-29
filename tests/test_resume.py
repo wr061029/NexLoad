@@ -6,8 +6,16 @@ from app.engines import http
 
 
 def _seed(target, data, blocks, done_count, etag, name="direct", fetch_url=""):
-    """手工造出"上次下到一半"的状态：写好已完成的块 + meta 文件。"""
-    parts = ["%s.part%04d" % (target, i) for i in range(len(blocks))]
+    """手工造出"上次下到一半"的状态：写好已完成的块 + meta 文件。
+
+    分片现在放在 downloads/.cache/<文件名-哈希>/ 里，所以路径要用引擎
+    自己的 work_dir_for 算，不能手拼成 <target>.partNNNN（那是旧布局）。
+    """
+    dest = os.path.dirname(target)
+    work = http.work_dir_for(http.cache_root_for(dest), os.path.basename(target))
+    os.makedirs(work, exist_ok=True)
+
+    parts = [os.path.join(work, "part%04d" % i) for i in range(len(blocks))]
     for i in range(done_count):
         start, end = blocks[i]
         with open(parts[i], "wb") as f:
@@ -18,7 +26,7 @@ def _seed(target, data, blocks, done_count, etag, name="direct", fetch_url=""):
         "etag": etag, "last_modified": "", "filename": "file.bin",
         "final_url": fetch_url, "content_type": "", "ms": 1, "error": "",
     }
-    http._save_meta(target + ".meta.json", name, fetch_url, info, blocks)
+    http._save_meta(os.path.join(work, "meta.json"), name, fetch_url, info, blocks)
     return parts
 
 

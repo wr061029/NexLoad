@@ -14,9 +14,11 @@
     python -m app.engines.http <url> [-o DIR] [-t 8] [--json]
 """
 
+import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -31,6 +33,11 @@ from app.engines import source
 
 USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) NexLoad/0.1")
+
+# 分片和续传元数据放在这里，不跟成品混在一层。
+# 放在下载目录内部的子目录（而不是 data/）：同一个卷，合并时只需复制+删除，
+# 跨卷会变成两倍 IO 加两份空间占用。
+CACHE_DIRNAME = ".cache"
 
 MIN_BLOCK = 1024 * 1024          # 块最小 1MB，避免切出一堆碎片
 MAX_BLOCKS = 64                  # 块数上限：请求太密会被镜像限流
@@ -286,6 +293,31 @@ def _remove(path):
         pass
 
 
+def work_dir_for(cache_root, filename):
+    """某个下载目标的分片工作目录。
+
+    带一段名字哈希，避免两个不同目录下的同名文件撞在一起。
+    """
+    digest = hashlib.sha1(filename.encode("utf-8", "replace")).hexdigest()[:8]
+    stem = safe_filename(filename, "download")[:60]
+    return os.path.join(cache_root, "%s-%s" % (stem, digest))
+
+
+def cache_root_for(dest_dir, cache_dir=None):
+    return cache_dir or os.path.join(dest_dir, CACHE_DIRNAME)
+
+
+def cleanup_work(target, cache_dir=None):
+    """删掉某个目标的分片工作目录，返回删除的文件数。"""
+    work = work_dir_for(cache_root_for(os.path.dirname(target), cache_dir),
+                        os.path.basename(target))
+    if not os.path.isdir(work):
+        return 0
+    count = sum(len(files) for _root, _dirs, files in os.walk(work))
+    shutil.rmtree(work, ignore_errors=True)
+    return count
+
+
 def partial_paths(target):
     """列出某个下载目标产生的临时文件（分片 + 续传元数据）。
 
@@ -405,9 +437,12 @@ def _meta_valid(path, info, name, blocks):
 
 # ------------------------------------------------------------------ 单流
 
-def _single(fetch_url, target, total, insecure, progress, cancel_event=None):
+def _single(fetch_url, target, total, insecure, progress, cancel_event=None,
+            work_dir=None):
     """服务器不支持 Range 时只能整条流下来。中断就得从头再来。"""
-    part = target + ".part"
+    work = work_dir or os.path.dirname(target)
+    os.makedirs(work, exist_ok=True)
+    part = os.path.join(work, "body.part")
     got = 0
     try:
         resp = _get(fetch_url, None, insecure=insecure)
@@ -577,11 +612,16 @@ def _merge(parts, target, total):
 
 
 def _segmented(fetch_url, target, total, threads, block_mb, name, info,
-               resume, insecure, on_progress, retries, log, cancel_event=None):
+               resume, insecure, on_progress, retries, log, cancel_event=None,
+               work_dir=None):
     block = plan_block_size(total, threads, block_mb)
     blocks = make_blocks(total, block)
-    meta_path = target + ".meta.json"
-    parts = ["%s.part%04d" % (target, i) for i in range(len(blocks))]
+
+    # 分片和 meta 都放工作目录，不跟成品混在一起
+    work = work_dir or os.path.dirname(target)
+    os.makedirs(work, exist_ok=True)
+    meta_path = os.path.join(work, "meta.json")
+    parts = [os.path.join(work, "part%04d" % i) for i in range(len(blocks))]
 
     base = 0
     done = []
@@ -615,6 +655,10 @@ def _segmented(fetch_url, target, total, threads, block_mb, name, info,
 
     _merge(parts, target, total)
 
+    # 合并成功，工作目录里只剩空壳（分片已被 _merge 逐个删掉）
+    if work_dir:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
     for p in parts:
         _remove(p)
     _remove(meta_path)
@@ -625,7 +669,7 @@ def _segmented(fetch_url, target, total, threads, block_mb, name, info,
 def download_file(url, dest_dir=None, threads=None, block_mb=None, resume=True,
                   force=False, insecure=False, on_progress=None, retries=None,
                   mirrors=None, log=None, cancel_event=None, on_source=None,
-                  on_target=None):
+                  on_target=None, cache_dir=None):
     """下载一个 URL 到 dest_dir，返回结果 dict。
 
     抛出 DownloadError 表示失败；调用方负责决定是否重试整个任务。
@@ -681,10 +725,15 @@ def download_file(url, dest_dir=None, threads=None, block_mb=None, resume=True,
 
     started = time.time()
 
+    # 分片工作目录：downloads/.cache/<文件名-哈希>/
+    work_dir = work_dir_for(cache_root_for(dest_dir, cache_dir), filename)
+    os.makedirs(work_dir, exist_ok=True)
+
     can_split = info["range"] and total >= 2 * MIN_BLOCK and threads > 1
     if can_split:
         _segmented(fetch_url, target, total, threads, block_mb, name, info,
-                   resume, insecure, on_progress, retries, log, cancel_event)
+                   resume, insecure, on_progress, retries, log, cancel_event,
+                   work_dir=work_dir)
     else:
         if not info["range"]:
             log("plan    单流（服务器不支持 Range）")
@@ -694,9 +743,18 @@ def download_file(url, dest_dir=None, threads=None, block_mb=None, resume=True,
             log("plan    单流（文件太小，不值得切块）")
         progress = _Progress(total, 0, on_progress)
         try:
-            _single(fetch_url, target, total, insecure, progress, cancel_event)
+            _single(fetch_url, target, total, insecure, progress, cancel_event,
+                    work_dir=work_dir)
         finally:
             progress.finish()
+
+    # 成功之后工作目录不该留下任何东西；缓存根目录空了也一起收掉，
+    # 免得 downloads/ 里常驻一个空的 .cache（有别的任务在用时 rmdir 会失败，无妨）
+    shutil.rmtree(work_dir, ignore_errors=True)
+    try:
+        os.rmdir(os.path.dirname(work_dir))
+    except OSError:
+        pass
 
     size = os.path.getsize(target)
     if total and size != total:

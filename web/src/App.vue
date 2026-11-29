@@ -20,6 +20,7 @@ const showChrome = computed(() => route.name !== 'login')
 const TITLES: Record<string, string> = {
   dashboard: '总览',
   tasks: '下载任务',
+  files: '文件管理',
   settings: '设置',
 }
 const currentTitle = computed(() => TITLES[String(route.name)] || '')
@@ -78,6 +79,10 @@ async function logout() {
         <router-link to="/tasks" class="nav-item">
           <span class="nav-icon">↓</span>
           <span class="nav-text">下载任务</span>
+        </router-link>
+        <router-link to="/files" class="nav-item">
+          <span class="nav-icon">▤</span>
+          <span class="nav-text">文件管理</span>
         </router-link>
         <router-link to="/settings" class="nav-item">
           <img class="nav-icon-img" :src="settingsIcon" alt="" aria-hidden="true" />

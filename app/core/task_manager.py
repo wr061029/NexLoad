@@ -621,8 +621,10 @@ class TaskManager:
     def _cleanup_partials(self, task_id, task):
         """取消任务时删掉它下到一半的临时文件。
 
-        只删这个任务的 `<目标>.partNNNN` 和 `<目标>.meta.json`，
-        并且必须落在下载根目录之内 —— 路径不可信时宁可什么都不删。
+        现在已经分成两处：
+        - 新布局：downloads/.cache/<文件名-哈希>/ 整个目录
+        - 旧布局：分片和 meta 就躺在下载目录里（升级前开始的任务）
+        两处都清；并且必须落在下载根目录之内 —— 路径不可信时宁可什么都不删。
         """
         target = (task.save_path or "").strip()
         if not target:
@@ -634,7 +636,8 @@ class TaskManager:
             repo.log_event(task_id, "取消：目标路径不在下载目录内，跳过清理", "warn")
             return 0
 
-        removed = engine.cleanup_partials(absolute)
+        removed = engine.cleanup_work(absolute)
+        removed += engine.cleanup_partials(absolute)
         if removed:
             repo.log_event(task_id, "已删除未完成的临时文件（%d 个）" % removed)
         return removed

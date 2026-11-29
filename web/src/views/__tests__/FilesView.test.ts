@@ -1,0 +1,139 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import ElementPlus, { ElMessageBox } from 'element-plus'
+
+const mocks = vi.hoisted(() => ({
+  listFiles: vi.fn(),
+  deleteFile: vi.fn(),
+  cleanCache: vi.fn(),
+  fileRawUrl: vi.fn((path: string) => '/api/files/raw?path=' + encodeURIComponent(path)),
+}))
+
+vi.mock('../../api', () => ({
+  ApiError: class extends Error {
+    status = 0
+  },
+  api: {
+    listFiles: mocks.listFiles,
+    deleteFile: mocks.deleteFile,
+    cleanCache: mocks.cleanCache,
+    fileRawUrl: mocks.fileRawUrl,
+  },
+}))
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}))
+
+import FilesView from '../FilesView.vue'
+
+function listing(overrides: Record<string, unknown> = {}) {
+  return {
+    path: '',
+    root: 'D:/NexLoad/downloads',
+    count: 2,
+    size: 2048,
+    cache: { size: 0, files: 0 },
+    items: [
+      { name: 'movie', path: 'movie', is_dir: true, size: 0, mtime: 1_700_000_000 },
+      { name: 'a.iso', path: 'a.iso', is_dir: false, size: 2048, mtime: 1_700_000_000 },
+    ],
+    ...overrides,
+  }
+}
+
+function mountView() {
+  return mount(FilesView, { global: { plugins: [ElementPlus] } })
+}
+
+describe('FilesView', () => {
+  beforeEach(() => {
+    mocks.listFiles.mockResolvedValue(listing())
+    mocks.deleteFile.mockResolvedValue({ ok: true, path: 'a.iso', cache: { size: 0, files: 0 } })
+    mocks.cleanCache.mockResolvedValue({ ok: true, removed: { size: 4096, files: 3 } })
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
+  })
+
+  it('列出文件与目录，目录在前', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const rows = wrapper.findAll('.file-row')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('movie')
+    expect(rows[1].text()).toContain('a.iso')
+    expect(rows[1].text()).toContain('2.0 KB')
+  })
+
+  it('空目录给出提示', async () => {
+    mocks.listFiles.mockResolvedValue(listing({ items: [], count: 0, size: 0 }))
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('这个目录是空的')
+  })
+
+  it('右键弹出菜单，含下载与删除', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.findAll('.file-row')[1].trigger('contextmenu')
+    const menu = wrapper.find('.context-menu')
+    expect(menu.exists()).toBe(true)
+    expect(menu.text()).toContain('下载到本机')
+    expect(menu.text()).toContain('删除')
+  })
+
+  it('删除会调用接口并刷新', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    mocks.listFiles.mockClear()
+
+    const rows = wrapper.findAll('.file-row')
+    const deleteButton = rows[1].findAll('button').find((b) => b.text().includes('删除'))
+    await deleteButton!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.deleteFile).toHaveBeenCalledWith('a.iso', false)
+    expect(mocks.listFiles).toHaveBeenCalled()
+  })
+
+  it('进入子目录会按路径重新请求', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    mocks.listFiles.mockClear()
+    mocks.listFiles.mockResolvedValue(listing({ path: 'movie', items: [], count: 0 }))
+
+    const openButton = wrapper.findAll('.file-row')[0].findAll('button').find((b) => b.text().includes('打开'))
+    await openButton!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.listFiles).toHaveBeenCalledWith('movie')
+  })
+
+  it('有缓存时显示提示条并能清理', async () => {
+    mocks.listFiles.mockResolvedValue(listing({ cache: { size: 4096, files: 3 } }))
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('分片缓存')
+    expect(wrapper.text()).toContain('4.0 KB')
+
+    const cleanButton = wrapper.findAll('button').find((b) => b.text().includes('清理缓存'))
+    await cleanButton!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.cleanCache).toHaveBeenCalled()
+  })
+
+  it('下载到本机用的是后端直链，不经过 JS 中转', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const rows = wrapper.findAll('.file-row')
+    const downloadButton = rows[1].findAll('button').find((b) => b.text().includes('下载'))
+    await downloadButton!.trigger('click')
+
+    expect(mocks.fileRawUrl).toHaveBeenCalledWith('a.iso')
+  })
+})

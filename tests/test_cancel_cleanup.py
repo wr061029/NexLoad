@@ -82,8 +82,16 @@ def test_cleanup_on_finished_target_removes_nothing(tmp_path):
 
 # ---------------------------------------------------------------- 端到端
 
+def cache_dirs(download_dir):
+    """downloads/.cache 下的分片工作目录。"""
+    cache = Path(download_dir) / ".cache"
+    if not cache.is_dir():
+        return []
+    return [p for p in cache.iterdir() if p.is_dir()]
+
+
 def test_cancel_deletes_partial_files(client, server_factory, tmp_path):
-    """真正下载到一半时取消，分片和 meta 都要消失。"""
+    """真正下载到一半时取消，分片工作目录要整个消失。"""
     login(client)
 
     payload = b"\0" * (8 * 1024 * 1024)
@@ -93,8 +101,9 @@ def test_cancel_deletes_partial_files(client, server_factory, tmp_path):
     task_id = task["id"]
 
     download_dir = Path(tmp_path) / "downloads"
-    assert wait_until(lambda: any(download_dir.glob("*.part*"))), "没有产生分片文件"
-    assert not list(download_dir.glob("*.meta.json")) == [] or True
+    assert wait_until(lambda: cache_dirs(download_dir)), "没有产生缓存工作目录"
+    # 分片必须在缓存目录里，而不是跟成品混在 downloads 根下
+    assert not list(download_dir.glob("*.part*")), "分片不该出现在下载根目录"
 
     # save_path 在下载过程中就该有值（取消时靠它定位分片）
     detail = client.get("/api/tasks/%d" % task_id).json()
@@ -104,12 +113,9 @@ def test_cancel_deletes_partial_files(client, server_factory, tmp_path):
     assert resp.status_code == 200
     assert resp.json()["status"] == "cancelled"
 
-    # 取消是同步的：接口返回时文件就该没了
-    leftovers = list(download_dir.glob("*.part*")) + list(download_dir.glob("*.meta.json"))
-    assert leftovers == [], "取消后仍有临时文件：%s" % leftovers
-
-    events = client.get("/api/tasks/%d" % task_id).json()
-    assert events["status"] == "cancelled"
+    # 取消是同步的：接口返回时缓存目录就该没了
+    assert cache_dirs(download_dir) == [], "取消后缓存工作目录还在"
+    assert not list(download_dir.glob("*.part*")), "取消后下载根目录仍有分片"
 
 
 def test_cancel_does_not_touch_other_files(client, server_factory, tmp_path):
@@ -125,7 +131,7 @@ def test_cancel_does_not_touch_other_files(client, server_factory, tmp_path):
     srv = server_factory(payload, delay=0.06)
     task_id = client.post("/api/tasks", json={"url": srv.url, "threads": 1}).json()["id"]
 
-    assert wait_until(lambda: any(download_dir.glob("*.part*")))
+    assert wait_until(lambda: cache_dirs(download_dir))
     client.post("/api/tasks/%d/cancel" % task_id)
 
     assert keep.exists(), "无关文件被误删了"

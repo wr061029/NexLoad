@@ -1,4 +1,12 @@
-import type { MirrorTestResult, Overview, Settings, TaskItem, ThemeImage } from './types'
+import type {
+  FileCache,
+  FileListing,
+  MirrorTestResult,
+  Overview,
+  Settings,
+  TaskItem,
+  ThemeImage,
+} from './types'
 
 export class ApiError extends Error {
   status: number
@@ -123,4 +131,25 @@ export const api = {
 
   deleteThemeImage: (name: string) =>
     request<{ ok: boolean }>('/api/theme/images/' + name, { method: 'DELETE' }),
+
+  /* ---------------- 文件管理 ---------------- */
+
+  listFiles: (path = '') =>
+    request<FileListing>('/api/files?path=' + encodeURIComponent(path)),
+
+  deleteFile: (path: string, recursive = false) =>
+    request<{ ok: boolean; path: string; cache: FileCache }>(
+      '/api/files?path=' +
+        encodeURIComponent(path) +
+        (recursive ? '&recursive=true' : ''),
+      { method: 'DELETE' },
+    ),
+
+  cleanCache: () =>
+    request<{ ok: boolean; removed: FileCache }>('/api/files/cache/clean', {
+      method: 'POST',
+    }),
+
+  /** 下载到本机：直接让浏览器去拿，不用 JS 中转（大文件才不会被内存吃掉） */
+  fileRawUrl: (path: string) => '/api/files/raw?path=' + encodeURIComponent(path),
 }
