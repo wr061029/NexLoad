@@ -136,7 +136,17 @@ function formatSpeed(bytes: number): string {
   return `${formatBytes(bytes)}/s`
 }
 
-/** 名字下方的次要信息：BT 显示 peer/文件数，HTTP 显示来源镜像 */
+const CLOUD_LABELS: Record<string, string> = {
+  aliyun: '阿里云盘',
+  baidu: '百度网盘',
+}
+
+/** 网盘任务：和普通 HTTP 一样在同一个列表里，只是名字下面标明来源 */
+function cloudLabel(task: TaskItem): string {
+  return CLOUD_LABELS[task.protocol] || ''
+}
+
+/** 名字下方的次要信息：BT 显示 peer/文件数，网盘显示来源，HTTP 显示镜像 */
 function subtitle(task: TaskItem): string {
   const parts: string[] = []
   if (isBt(task)) {
@@ -146,6 +156,9 @@ function subtitle(task: TaskItem): string {
     }
     if (task.file_count) parts.push(`共 ${task.file_count} 个文件`)
     if (task.uploaded) parts.push(`已上传 ${formatBytes(task.uploaded)}`)
+  } else if (cloudLabel(task)) {
+    parts.push(`来自 ${cloudLabel(task)}`)
+    if (task.cloud_path) parts.push(task.cloud_path)
   } else if (task.source_name && task.source_name !== 'direct') {
     parts.push(task.source_name)
   }

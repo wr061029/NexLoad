@@ -22,6 +22,10 @@ export interface TaskItem {
   seeds?: number
   uploaded?: number
   info_hash?: string
+  /** 网盘任务：来自哪个账号、哪个文件（直链不入库，会过期） */
+  cloud_account_id?: number | null
+  cloud_file_id?: string
+  cloud_path?: string
   created_at: string | null
   updated_at: string | null
   completed_at: string | null
@@ -149,4 +153,47 @@ export interface FileListing {
   count: number
   size: number
   cache: FileCache
+}
+
+/* ---------------- 网盘 ---------------- */
+
+export interface CloudField {
+  key: string
+  label: string
+  placeholder: string
+  required: boolean
+  secret: boolean
+}
+
+export interface CloudProvider {
+  provider: string
+  label: string
+  fields: CloudField[]
+  notes: string
+}
+
+export interface CloudAccount {
+  id: number
+  provider: string
+  provider_label: string
+  name: string
+  status: string
+  checked_at: string
+  credential: Record<string, string>
+}
+
+export interface CloudFile {
+  file_id: string
+  name: string
+  is_dir: boolean
+  size: number
+  updated_at: string
+  path: string
+}
+
+export interface CloudListing {
+  provider: string
+  path: string
+  items: CloudFile[]
+  next_marker: string
 }

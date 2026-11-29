@@ -1737,6 +1737,132 @@ html.dark {
   text-decoration: underline;
 }
 
+/* ------------------------------------------------------------------ 网盘 */
+
+.cloud-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+.cloud-card.active {
+  border-color: rgba(59, 140, 255, 0.45);
+}
+
+.cloud-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.cloud-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: rgba(59, 140, 255, 0.14);
+  color: var(--primary);
+  font-size: 17px;
+}
+
+.cloud-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.cloud-count {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.cloud-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cloud-account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.cloud-account:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.cloud-account.picked {
+  border-color: rgba(59, 140, 255, 0.45);
+  background: rgba(59, 140, 255, 0.1);
+}
+
+.cloud-account-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.cloud-status {
+  font-size: 12px;
+}
+
+.cloud-status.ok {
+  color: var(--green, #4ade80);
+}
+
+.cloud-status.bad {
+  color: var(--amber);
+}
+
+.cloud-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.cloud-empty {
+  padding: 10px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.cloud-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.cloud-table .table-head,
+.cloud-table .cloud-row {
+  grid-template-columns: minmax(0, 1fr) 110px 150px;
+}
+
+.dialog-hint {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(59, 140, 255, 0.1);
+  border: 1px solid rgba(59, 140, 255, 0.28);
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 /* 面包屑 */
 .crumbs {
   display: flex;

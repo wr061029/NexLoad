@@ -1,4 +1,7 @@
 import type {
+  CloudAccount,
+  CloudListing,
+  CloudProvider,
   FileCache,
   FileListing,
   MirrorTestResult,
@@ -163,4 +166,44 @@ export const api = {
   archiveUrl: (paths: string[]) =>
     '/api/files/archive?' +
     paths.map((p) => 'path=' + encodeURIComponent(p)).join('&'),
+
+  /* ---------------- 网盘 ---------------- */
+
+  cloudProviders: () =>
+    request<{ items: CloudProvider[] }>('/api/cloud/providers'),
+
+  cloudAccounts: () =>
+    request<{ items: CloudAccount[] }>('/api/cloud/accounts'),
+
+  bindCloudAccount: (provider: string, name: string, credential: Record<string, string>) =>
+    request<CloudAccount>('/api/cloud/accounts', {
+      method: 'POST',
+      body: JSON.stringify({ provider, name, credential }),
+    }),
+
+  recheckCloudAccount: (id: number) =>
+    request<{ ok: boolean; error?: string; account: CloudAccount }>(
+      `/api/cloud/accounts/${id}/check`,
+      { method: 'POST' },
+    ),
+
+  deleteCloudAccount: (id: number) =>
+    request<{ ok: boolean }>(`/api/cloud/accounts/${id}`, { method: 'DELETE' }),
+
+  cloudFiles: (accountId: number, path = 'root') =>
+    request<CloudListing>(
+      `/api/cloud/accounts/${accountId}/files?path=${encodeURIComponent(path)}`,
+    ),
+
+  createCloudTask: (payload: {
+    account_id: number
+    file_id: string
+    name: string
+    path: string
+    size: number
+  }) =>
+    request<{ id: number; threads: number }>('/api/cloud/tasks', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 }

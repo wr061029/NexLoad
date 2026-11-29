@@ -17,6 +17,7 @@ const router = createRouter({
     },
     { path: '/tasks', name: 'tasks', component: () => import('./views/TasksView.vue') },
     { path: '/files', name: 'files', component: () => import('./views/FilesView.vue') },
+    { path: '/cloud', name: 'cloud', component: () => import('./views/CloudView.vue') },
     { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
