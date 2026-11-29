@@ -130,11 +130,28 @@ def _get(cred, path, params, _retried=False):
     if data.get("state") is True:
         return data
 
-    message = str(data.get("error") or data.get("errno") or "")
+    # 错误信息在 msg 里；error/errno 是另一套字段，两个都看
+    message = str(data.get("msg") or data.get("error") or data.get("errmsg")
+                  or data.get("errno") or "")
+    code = data.get("msg_code") or data.get("errno")
+
+    # 50028：115 按体积限制网页端下载。这是账号策略，不是我们能绕的
+    if code == 50028:
+        size = data.get("file_size")
+        try:
+            human = "%.1f MB" % (int(size) / 1024 / 1024)
+        except (TypeError, ValueError):
+            human = "体积未知"
+        vip = "是会员" if data.get("is_vip") else "不是会员"
+        raise CloudError(
+            "115 不允许通过网页接口下载这个大文件（%s，当前账号%s）。"
+            "这是 115 的账号策略：超过体积上限的只能用 115 客户端或开通会员。"
+            % (human, vip))
+
     if not _retried and any(hint in message for hint in _LOGIN_HINTS):
         # 一次重试没有意义（cookie 不会自己变好），但要把话说清楚
         raise CloudError("115 拒绝访问（%s）：Cookie 可能已过期，请重新复制" % message)
-    raise CloudError("115 返回错误：%s" % (message or data))
+    raise CloudError("115 返回错误：%s" % (message or str(data)[:200]))
 
 
 def check(cred):

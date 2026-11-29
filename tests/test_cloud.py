@@ -248,3 +248,31 @@ def test_115_upload_rejects_empty_file(fake115, tmp_path):
     with pytest.raises(CloudError) as exc:
         p115.upload(dict(CRED), str(sample))
     assert "空文件" in str(exc.value)
+
+
+def test_115_size_limit_message(fake115, monkeypatch):
+    """50028 是 115 按体积限制网页下载 —— 要翻译成人话，别糊一串 JSON。"""
+    from app.cloud import CloudError
+
+    original = p115.http_json
+
+    def limited(method, url, **kwargs):
+        if url.endswith("/files/download"):
+            return {
+                "state": False, "msg": "文件大小超出限制，请使用115电脑端下载",
+                "msg_code": 50028, "is_vip": 0,
+                "file_name": "big.exe", "file_size": "269963808",
+            }
+        return original(method, url, **kwargs)
+
+    monkeypatch.setattr(p115, "http_json", limited)
+
+    with pytest.raises(CloudError) as exc:
+        p115.resolve(dict(CRED), "pick1")
+
+    text = str(exc.value)
+    assert "257.5 MB" in text
+    assert "会员" in text
+    assert "客户端" in text
+    # 不该把原始字段名漏给用户
+    assert "msg_code" not in text
