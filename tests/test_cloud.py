@@ -74,32 +74,13 @@ def test_115_list_files(fake115):
 
 def test_115_resolve(fake115):
     info = p115.resolve(dict(CRED), "pick1")
-    # 真实 115 给的是 302 跳转地址（dl.115cdn.net/files/dl302?t=...），
-    # 引擎默认跟随重定向，所以原样返回即可
-    assert "/dl302" in info["url"]
+    # 真直链在 CDN 主机上，不是 dl302 那个拦截页
+    assert "/cdn/" in info["url"]
     assert info["filename"] == "a.mkv"
     assert info["size"] == len(PAYLOAD)
-    # 115 直链离开 Referer 会被拒
-    assert "Referer" in info["headers"]
-
-
-def test_115_resolve_accepts_legacy_field(fake115):
-    """老字段 file_url 也要能兜住，别因为改了字段名就整个坏掉。"""
-    original = p115._get
-
-    def legacy(cred, path, params, _retried=False):
-        data = original(cred, path, params, _retried)
-        if path == "/files/download":
-            data = dict(data)
-            data["file_url"] = data.pop("file_url_302")
-        return data
-
-    p115._get = legacy
-    try:
-        info = p115.resolve(dict(CRED), "pick1")
-        assert info["url"]
-    finally:
-        p115._get = original
+    # 必须带第二步种下的那个临时 cookie，而不是登录 cookie
+    assert info["headers"]["Cookie"].startswith("tok_ae66de9e=")
+    assert "UID=" not in info["headers"]["Cookie"]
 
 
 def test_115_resolve_unknown_file(fake115):

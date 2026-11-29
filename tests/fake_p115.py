@@ -1,6 +1,14 @@
-"""假 115 服务器：给测试用，实现列目录、拿直链、带 Range 的下载。
+"""假 115 服务器：复现真实的三步下载流程。
 
-三个测试文件（适配器、接口、端到端）共用这一份，避免各写一遍。
+实测得到的真实流程：
+1. GET /files/download?pickcode=X&dl=1  → {"file_url_302": ".../dl302?t=..."}
+2. GET 那个 dl302 地址                  → Set-Cookie（路径限定的临时 cookie）
+                                         + JSON {"file_url": "<CDN 直链>"}
+3. GET CDN 直链，**只带**步骤 2 的 cookie → 206 / Range
+
+第 3 步的关键：如果同时带上登录 cookie（UID/CID/...），CDN 会回
+403 {"message":"no cookie value"}。这个假服务器也照这个规则拒，
+这样测试才能真正守住"只带那个临时 cookie"这个反直觉的细节。
 """
 
 import json
@@ -11,6 +19,11 @@ PAYLOAD = bytes(range(256)) * 4096        # 1 MB
 
 GOOD_COOKIE = "UID=1000_A1_2000; CID=abcd; SEID=efgh; KID=ijkl"
 
+# 第二步种下的临时 cookie（真实里是一串哈希，这里是固定值）
+CDN_COOKIE_NAME = "tok_ae66de9e"
+CDN_COOKIE_VALUE = "2d5062376b2df32986291d588aa84b26"
+CDN_COOKIE = "%s=%s" % (CDN_COOKIE_NAME, CDN_COOKIE_VALUE)
+
 
 class P115Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -18,11 +31,13 @@ class P115Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def _json(self, payload, code=200):
+    def _json(self, payload, code=200, extra_headers=None):
         body = json.dumps(payload).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        for key, value in (extra_headers or {}).items():
+            self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -32,21 +47,30 @@ class P115Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         srv = self.server
         path, _, query = self.path.partition("?")
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
 
-        # 真实 115 给的是 302 跳转地址，这里也走一次跳转，
-        # 确保引擎（和测试）真的处理了重定向
-        if path == "/dl302":
-            self.send_response(302)
-            self.send_header("Location", "/dl/a.mkv")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-
-        if path.startswith("/dl/"):
+        # ---- 第三步：CDN ----
+        if path.startswith("/cdn/"):
+            incoming = (self.headers.get("Cookie") or "").strip()
+            # 只允许那一个临时 cookie；混入登录 cookie 就拒（和真实行为一致）
+            if incoming != CDN_COOKIE:
+                return self._json(
+                    {"message": "no cookie value", "status": 403}, code=403)
             return self._serve_file()
 
+        # ---- 第二步：dl302 页面 ----
+        if path == "/dl302":
+            if not self._cookie_ok():
+                return self._json({"state": False, "error": "登录失败"})
+            return self._json(
+                {"state": True, "file_url": base + "/cdn/a.mkv"},
+                extra_headers={
+                    "Set-Cookie": "%s; path=/6b0c/; domain=127.0.0.1; Max-Age=901"
+                                  % CDN_COOKIE,
+                })
+
+        # ---- 第一步：登录后的接口 ----
         if not self._cookie_ok():
-            # 115 的失败也是 HTTP 200，错误放在 body 里
             return self._json({"state": False, "error": "登录失败，请重新登录"})
 
         if path == "/files":
@@ -62,14 +86,12 @@ class P115Handler(BaseHTTPRequestHandler):
         if path == "/files/download":
             if "pickcode=pick1" not in query:
                 return self._json({"state": False, "error": "文件不存在"})
-            base = "http://127.0.0.1:%d" % srv.server_address[1]
-            # 字段名和真实响应一致：file_url_302，且是一条跳转地址
             return self._json({
                 "state": True,
                 "file_name": "a.mkv",
                 "file_size": str(len(srv.payload)),
                 "pickcode": "pick1",
-                "file_url_302": base + "/dl302?pickcode=pick1",
+                "file_url_302": base + "/dl302?t=abc123",
             })
 
         return self._json({"state": False, "error": "未知接口 %s" % path})

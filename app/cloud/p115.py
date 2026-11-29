@@ -18,6 +18,8 @@
 
 import re
 
+import requests
+
 from app.cloud.base import (
     CloudError,
     http_json,
@@ -89,14 +91,19 @@ def _cookie_dict(raw):
     return pairs
 
 
+# 115 的接口对 UA 敏感：用自造的 UA 有时会被风控拦。
+# 统一伪装成普通 Chrome，接口和 CDN 都用它。
+_BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+               "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+
 def _headers(cred):
     cookie = _normalize_cookie(cred.get("cookie"))
     return {
         "Cookie": cookie,
         # 少了 Referer 115 会直接拒绝
         "Referer": "https://115.com/",
-        "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                       "AppleWebKit/537.36 (KHTML, like Gecko) NexLoad/0.1"),
+        "User-Agent": _BROWSER_UA,
     }
 
 
@@ -188,10 +195,73 @@ def list_files(cred, parent_id="0", limit=100, marker=""):
     return items, next_marker
 
 
-def resolve(cred, file_id):
-    """用 pickcode 换直链。
+def _resolve_two_step(cred, pickcode):
+    """115 的真实下载流程是**三步**，实测出来的。
 
-    直链有时效，引擎的 refresh_url 会在 401/403/410 时回调这里重新拿。
+    1. GET /files/download?pickcode=X&dl=1
+       → 回 {"file_url_302": "https://dl.115cdn.net/files/dl302?t=..."}
+    2. GET 那个 dl302 地址
+       → 回一个 Set-Cookie（名字是一串哈希，path 限定到文件目录，
+         domain=.115cdn.net）**和** JSON 正文里的真直链
+         {"file_url": "https://cdnfhnfile.115cdn.net/...?t=&k="}
+    3. GET 真直链，**只带步骤 2 那个 cookie**
+
+    第 3 步有个反直觉的地方：如果同时带上 115 的登录 cookie（UID/CID/SEID/KID），
+    CDN 会返回 403 {"message":"no cookie value"}。实测只有"只带那个临时 cookie"
+    才能拿到 206。所以这里必须精确地只放一个 Cookie。
+    """
+    first = _get(cred, "/files/download", {"pickcode": pickcode, "dl": 1})
+    url302 = first.get("file_url_302") or first.get("file_url") or ""
+    if not url302:
+        raise CloudError("115 没有返回下载地址：%s" % first)
+
+    try:
+        resp = requests.get(url302, headers=_headers(cred), timeout=30,
+                            allow_redirects=False)
+    except requests.RequestException as exc:
+        raise CloudError("访问 115 下载页失败：%s" % exc)
+
+    # 真直链可能在 JSON 正文里（实测如此），也可能是 302 的 Location
+    real_url = ""
+    text = resp.text.strip()
+    if text.startswith("{"):
+        try:
+            body = resp.json()
+            real_url = body.get("file_url") or ""
+        except ValueError:
+            real_url = ""
+    if not real_url:
+        real_url = resp.headers.get("Location") or ""
+
+    if not real_url:
+        raise CloudError("115 下载页没有给出直链（HTTP %d）：%s"
+                         % (resp.status_code, text[:120]))
+
+    # Set-Cookie 里那个临时 cookie，路径和域名都限定在 CDN 上
+    cookie_pairs = resp.cookies.get_dict()
+    if not cookie_pairs:
+        raise CloudError("115 下载页没有给出 CDN cookie，无法下载")
+
+    token_cookie = "; ".join("%s=%s" % (k, v) for k, v in cookie_pairs.items())
+
+    return {
+        "url": real_url,
+        # 只带这一个 cookie，绝不能把登录 cookie 混进来
+        "headers": {
+            "Cookie": token_cookie,
+            "User-Agent": _BROWSER_UA,
+        },
+        "filename": first.get("file_name", ""),
+        "size": int(first.get("file_size") or 0),
+    }
+
+
+def resolve(cred, file_id):
+    """用 pickcode 换可供引擎直接下载的地址。
+
+    返回的 headers 里带着 CDN 要求的临时 cookie —— 引擎会把它带到每个分片
+    请求上。直链/ cookie 都会过期（实测 cookie 15 分钟），过期时引擎的
+    refresh_url 会回调这里重新走一遍完整流程。
     """
     cred = load_credential(cred)
     _require(cred)
@@ -200,30 +270,7 @@ def resolve(cred, file_id):
     if not pickcode:
         raise CloudError("缺少 pickcode（文件的下载标识）")
 
-    data = _get(cred, "/files/download", {
-        "pickcode": pickcode,
-        "dl": 1,
-    })
-
-    # 真实响应（实测）长这样：
-    #   {"state": true, "file_name": "...", "file_size": "21763",
-    #    "file_url_302": "https://dl.115cdn.net/files/dl302?t=..."}
-    # 字段名是 file_url_302，而且是一条 302 跳转地址 —— 下载引擎默认跟随
-    # 重定向，所以直接当直链用就行。file_url 是旧字段，留作兜底。
-    url = data.get("file_url_302") or data.get("file_url") or ""
-    if not url:
-        raise CloudError("115 没有返回下载地址：%s" % data)
-
-    return {
-        "url": url,
-        "headers": {
-            "Referer": "https://115.com/",
-            "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                           "AppleWebKit/537.36 (KHTML, like Gecko) NexLoad/0.1"),
-        },
-        "filename": data.get("file_name", ""),
-        "size": int(data.get("file_size") or 0),
-    }
+    return _resolve_two_step(cred, pickcode)
 
 
 def parse_cookie(text):
