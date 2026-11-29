@@ -13,10 +13,8 @@
   --bg-panel-2: #18263a;
   --bg-hover: #1b2b42;
 
-  --border-rgb: 120, 160, 220;
-  --border: rgba(var(--border-rgb), 0.13);
-  --border-strong: rgba(var(--border-rgb), 0.24);
-  --bg-sidebar-rgb: 10, 17, 29;
+  --border: rgba(120, 160, 220, 0.13);
+  --border-strong: rgba(120, 160, 220, 0.24);
 
   --text: #e7eefa;
   --text-dim: #8ba0bb;
@@ -85,9 +83,9 @@ a {
   z-index: -1;
   background: linear-gradient(
     135deg,
-    rgba(var(--bg-sidebar-rgb), 0.9) 0%,
+    rgba(10, 17, 29, 0.9) 0%,
     rgba(14, 23, 38, 0.86) 45%,
-    rgba(var(--bg-sidebar-rgb), 0.92) 100%
+    rgba(10, 17, 29, 0.92) 100%
   );
   -webkit-backdrop-filter: blur(14px) saturate(120%);
   backdrop-filter: blur(14px) saturate(120%);
@@ -111,7 +109,7 @@ a {
   flex-direction: column;
   gap: 6px;
   padding: 18px 12px;
-  background: rgba(var(--bg-sidebar-rgb), 0.9);
+  background: rgba(10, 17, 29, 0.9);
   border-right: 1px solid var(--border);
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
@@ -433,7 +431,7 @@ a {
   flex-direction: column;
   gap: 6px;
   padding-bottom: 12px;
-  border-bottom: 1px solid rgba(var(--border-rgb), 0.07);
+  border-bottom: 1px solid rgba(120, 160, 220, 0.07);
   animation: fade-in 0.3s ease both;
 }
 
@@ -932,7 +930,7 @@ a {
   gap: 12px;
   align-items: center;
   padding: 12px 4px;
-  border-bottom: 1px solid rgba(var(--border-rgb), 0.07);
+  border-bottom: 1px solid rgba(120, 160, 220, 0.07);
   transition: background 0.15s;
 }
 
@@ -1107,7 +1105,7 @@ a {
   display: flex;
   gap: 18px;
   padding: 13px 0;
-  border-bottom: 1px solid rgba(var(--border-rgb), 0.07);
+  border-bottom: 1px solid rgba(120, 160, 220, 0.07);
 }
 
 .setting-row:last-child {
@@ -1299,8 +1297,8 @@ html.dark {
   --el-button-bg-color: var(--primary);
   --el-button-border-color: var(--primary);
   --el-button-text-color: #fff;
-  --el-button-hover-bg-color: var(--primary);
-  --el-button-hover-border-color: var(--primary);
+  --el-button-hover-bg-color: #5a9dff;
+  --el-button-hover-border-color: #5a9dff;
 }
 
 .el-input__wrapper,
