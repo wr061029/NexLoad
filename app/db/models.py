@@ -81,6 +81,12 @@ class Task(Base):
     # 给人看的网盘路径，例如 /我的资源/电影/xxx.mkv
     cloud_path = Column(Text, nullable=False, default="")
 
+    # ---- FTP / SFTP 专用字段 ----
+    # 指向 remote_servers.id，加上服务器上的绝对路径。
+    # 和网盘一样：只存"在哪儿"，不存密码。
+    remote_server_id = Column(Integer, nullable=True, index=True)
+    remote_path = Column(Text, nullable=False, default="")
+
     created_at = Column(DateTime, server_default=_now())
     updated_at = Column(DateTime, server_default=_now(), onupdate=_now())
     started_at = Column(DateTime, nullable=True)
@@ -189,6 +195,44 @@ class CloudAccount(Base):
     # 最近一次校验是否可用（空字符串=没校验过，ok=正常，其它=错误原因）
     status = Column(String(32), nullable=False, default="")
     # 最近使用/校验时间，用于界面显示"上次同步：…"
+    checked_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=_now())
+    updated_at = Column(DateTime, server_default=_now(), onupdate=_now())
+
+
+class RemoteServer(Base):
+    """FTP / SFTP 服务器。
+
+    和网盘账号不一样：这里没有 OAuth，就是"主机 + 账号 + 密码/私钥"。
+    凭据放 credential（JSON），因为 FTP 只可能有密码，
+    而 SFTP 可能是密码、也可能是私钥 + 口令 —— 用 JSON 比拆成一堆列干净。
+    """
+
+    __tablename__ = "remote_servers"
+
+    id = Column(Integer, primary_key=True)
+    # ftp / sftp
+    protocol = Column(String(8), nullable=False, default="ftp", index=True)
+    # 用户自己起的名字，卡片上显示
+    name = Column(String(64), nullable=False, default="")
+    host = Column(String(255), nullable=False, default="")
+    port = Column(Integer, nullable=False, default=21)
+    username = Column(String(128), nullable=False, default="")
+    # {"password": "..."} 或 {"private_key": "-----BEGIN ...", "key_passphrase": "..."}
+    credential = Column(Text, nullable=False, default="{}")
+    # 登录后默认进哪个目录
+    base_path = Column(Text, nullable=False, default="/")
+    # FTPS：显式 TLS（AUTH TLS + PROT P）
+    tls = Column(Boolean, nullable=False, default=False)
+    # FTP 被动模式。主动模式在 NAT 后基本连不上，但有些内网只支持它
+    passive = Column(Boolean, nullable=False, default=True)
+
+    # unknown / ok / failed
+    status = Column(String(16), nullable=False, default="unknown")
+    # 最近一次失败原因，直接显示在卡片上
+    last_error = Column(Text, nullable=False, default="")
+    # 最近一次连接耗时（毫秒）
+    last_latency = Column(Integer, nullable=False, default=0)
     checked_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, server_default=_now())
     updated_at = Column(DateTime, server_default=_now(), onupdate=_now())

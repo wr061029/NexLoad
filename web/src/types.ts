@@ -238,3 +238,59 @@ export interface UploadJob {
   error: string
   started_at: number
 }
+/* ---------------- FTP / SFTP ---------------- */
+
+export interface RemoteProtocol {
+  protocol: 'ftp' | 'sftp'
+  label: string
+  default_port: number
+}
+
+export interface RemoteServer {
+  id: number
+  protocol: 'ftp' | 'sftp'
+  name: string
+  host: string
+  port: number
+  username: string
+  base_path: string
+  /** FTPS 显式 TLS */
+  tls: boolean
+  passive: boolean
+  status: 'unknown' | 'ok' | 'failed'
+  last_error: string
+  last_latency: number
+  checked_at: string | null
+  /** 密码/私钥只回掩码 */
+  credential: Record<string, string>
+  has_password: boolean
+  has_private_key: boolean
+}
+
+export interface RemoteFile {
+  name: string
+  path: string
+  is_dir: boolean
+  size: number
+  mtime: number
+}
+
+export interface RemoteListing {
+  protocol: string
+  path: string
+  items: RemoteFile[]
+}
+
+export interface RemoteUploadJob {
+  id: string
+  server_id: number
+  name: string
+  path: string
+  remote_dir: string
+  size: number
+  sent: number
+  status: 'running' | 'done' | 'failed'
+  error: string
+  started_at: number
+  finished_at: number | null
+}

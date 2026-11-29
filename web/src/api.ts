@@ -6,6 +6,10 @@ import type {
   FileListing,
   MirrorTestResult,
   Overview,
+  RemoteListing,
+  RemoteProtocol,
+  RemoteServer,
+  RemoteUploadJob,
   Settings,
   TaskItem,
   ThemeImage,
@@ -309,4 +313,54 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  /* ---------------- FTP / SFTP ---------------- */
+
+  remoteProtocols: () => request<{ items: RemoteProtocol[] }>('/api/remote/protocols'),
+
+  listRemoteServers: () => request<{ items: RemoteServer[] }>('/api/remote/servers'),
+
+  createRemoteServer: (payload: Partial<RemoteServer> & { credential?: Record<string, string> }) =>
+    request<RemoteServer>('/api/remote/servers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateRemoteServer: (
+    id: number,
+    payload: Partial<RemoteServer> & { credential?: Record<string, string> },
+  ) =>
+    request<RemoteServer>('/api/remote/servers/' + id, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteRemoteServer: (id: number) =>
+    request<{ ok: boolean }>('/api/remote/servers/' + id, { method: 'DELETE' }),
+
+  checkRemoteServer: (id: number) =>
+    request<{ ok: boolean; error?: string; server: RemoteServer }>(
+      '/api/remote/servers/' + id + '/check',
+      { method: 'POST' },
+    ),
+
+  remoteFiles: (id: number, path: string) =>
+    request<RemoteListing>(
+      '/api/remote/servers/' + id + '/files?path=' + encodeURIComponent(path),
+    ),
+
+  downloadRemoteFile: (id: number, payload: { path: string; name?: string; size?: number }) =>
+    request<{ id: number; name: string; protocol: string; remote_path: string }>(
+      '/api/remote/servers/' + id + '/download',
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+
+  uploadToRemote: (id: number, payload: { path: string; remote_dir: string }) =>
+    request<RemoteUploadJob>('/api/remote/servers/' + id + '/uploads', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  remoteUpload: (jobId: string) =>
+    request<RemoteUploadJob>('/api/remote/uploads/' + jobId),
 }

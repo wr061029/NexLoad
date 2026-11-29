@@ -458,7 +458,9 @@ class TaskManager:
             return
 
         try:
-            if task.cloud_account_id:
+            if task.remote_server_id:
+                result = self._download_remote(task, cancel_event)
+            elif task.cloud_account_id:
                 result = self._download_cloud(task, cancel_event)
             else:
                 result = engine.download_file(
@@ -488,6 +490,60 @@ class TaskManager:
                 self._last_db_write.pop(task_id, None)
             if self._scheduler is not None:
                 self._scheduler.kick()
+
+    def _download_remote(self, task, cancel_event):
+        """FTP / SFTP 任务。
+
+        和 HTTP 引擎的区别：这边是**单连接顺序下载**，没有分块和多线程
+        （FTP/SFTP 每次开数据连接都有成本，并行反而更慢，还容易被服务器限制）。
+        续传靠 `.part` 文件：下次启动时按已有大小接着下。
+        """
+        import os
+        from pathlib import Path
+
+        from app.remote import RemoteError
+        from app.remote import get as get_remote
+        from app.remote.base import as_server, safe_name
+
+        task_id = task.id
+        row = repo.get_remote_server(task.remote_server_id)
+        if row is None:
+            raise engine.DownloadError("FTP/SFTP 服务器已被删除，无法下载")
+
+        module = get_remote(row.protocol)
+        server = as_server(row)
+
+        name = safe_name(task.name or task.remote_path.rsplit("/", 1)[-1])
+        dest_dir = Path(task.save_dir or get_setting("download_dir")).resolve()
+        dest_dir.mkdir(parents=True, exist_ok=True)
+
+        final = dest_dir / name
+        part = final.with_name(final.name + ".part")
+
+        repo.log_event(task_id, "连接 %s（%s:%d）…"
+                       % (row.protocol.upper(), row.host, int(row.port or 0)))
+
+        def on_progress(done, total):
+            self._on_progress(task_id, done, total)
+
+        try:
+            result = module.download(server, task.remote_path, str(part),
+                                     on_progress=on_progress,
+                                     cancel_event=cancel_event)
+        except RemoteError as exc:
+            raise engine.DownloadError("下载失败：%s" % exc)
+
+        # 下载完成后改名。中途失败就留着 .part，下次续传
+        try:
+            os.replace(part, final)
+        except OSError as exc:
+            raise engine.DownloadError("改名失败：%s" % exc)
+
+        return {
+            "path": str(final),
+            "bytes": int(result.get("downloaded") or 0),
+            "files": [{"rel_path": name, "size": int(result.get("downloaded") or 0)}],
+        }
 
     def _download_cloud(self, task, cancel_event):
         """网盘任务：先把 file_id 解析成直链，再交给同一个下载引擎。
@@ -798,6 +854,19 @@ class TaskManager:
     def kick(self):
         if self._scheduler is not None:
             self._scheduler.kick()
+
+    def reset_runtime_state(self):
+        """清掉"运行中任务"的簿记。
+
+        只给测试用：manager 是进程级单例，而每个测试的临时库里任务 id 都从 1
+        重新开始。上一个测试留下的 `_threads` 条目会让新任务被误判成"已在运行"，
+        于是永远停在 queued（真踩过：单独跑没问题，全量跑就超时）。
+        """
+        with self._lock:
+            self._threads.clear()
+            self._cancel.clear()
+            self._last_db_write.clear()
+            self._bt_running.clear()
 
     # ---------------------------------------------------------------- 恢复
 

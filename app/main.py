@@ -20,6 +20,7 @@ from app.api import deps
 from app.api import files as files_api
 from app.api import health as health_api
 from app.api import overview as overview_api
+from app.api import remote as remote_api
 from app.api import settings_api
 from app.api import tasks as tasks_api
 from app.api import theme as theme_api
@@ -141,6 +142,7 @@ def create_app(start_scheduler=True):
     app.include_router(overview_api.router)
     app.include_router(files_api.router)
     app.include_router(cloud_api.router)
+    app.include_router(remote_api.router)
     app.include_router(theme_api.router)
     app.include_router(ws_api.router)
 

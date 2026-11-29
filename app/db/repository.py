@@ -7,7 +7,14 @@ import json
 
 from sqlalchemy import func, select
 
-from app.db.models import CloudAccount, Setting, Task, TaskEvent, TaskFile
+from app.db.models import (
+    CloudAccount,
+    RemoteServer,
+    Setting,
+    Task,
+    TaskEvent,
+    TaskFile,
+)
 from app.db.session import session_scope
 
 
@@ -17,7 +24,8 @@ def create_task(source_url, fetch_url="", source_name="direct", name="",
                 save_dir="", priority=50, threads=8, insecure=False,
                 max_retries=3, status="queued", protocol="http",
                 magnet="", torrent_blob=None, info_hash="",
-                cloud_account_id=None, cloud_file_id="", cloud_path=""):
+                cloud_account_id=None, cloud_file_id="", cloud_path="",
+                remote_server_id=None, remote_path=""):
     with session_scope(write=True) as s:
         task = Task(
             source_url=source_url,
@@ -37,6 +45,8 @@ def create_task(source_url, fetch_url="", source_name="direct", name="",
             cloud_account_id=cloud_account_id,
             cloud_file_id=cloud_file_id,
             cloud_path=cloud_path,
+            remote_server_id=remote_server_id,
+            remote_path=remote_path,
         )
         s.add(task)
         s.flush()
@@ -303,5 +313,65 @@ def tasks_of_cloud_account(account_id):
     with session_scope() as s:
         rows = s.scalars(
             select(Task).where(Task.cloud_account_id == account_id)
+        ).all()
+        return len(rows)
+
+# ------------------------------------------------------------------ FTP / SFTP 服务器
+
+def create_remote_server(protocol, name, host, port, username, credential,
+                         base_path="/", tls=False, passive=True):
+    with session_scope(write=True) as s:
+        server = RemoteServer(
+            protocol=protocol,
+            name=name or "%s:%s" % (host, port),
+            host=host,
+            port=port,
+            username=username,
+            credential=credential,
+            base_path=base_path or "/",
+            tls=bool(tls),
+            passive=bool(passive),
+        )
+        s.add(server)
+        s.flush()
+        server_id = server.id
+    return server_id
+
+
+def get_remote_server(server_id):
+    with session_scope() as s:
+        return s.get(RemoteServer, server_id)
+
+
+def list_remote_servers():
+    with session_scope() as s:
+        return list(s.scalars(select(RemoteServer).order_by(RemoteServer.id)))
+
+
+def update_remote_server(server_id, **fields):
+    with session_scope(write=True) as s:
+        server = s.get(RemoteServer, server_id)
+        if server is None:
+            return False
+        for key, value in fields.items():
+            if hasattr(server, key):
+                setattr(server, key, value)
+        return True
+
+
+def delete_remote_server(server_id):
+    with session_scope(write=True) as s:
+        server = s.get(RemoteServer, server_id)
+        if server is None:
+            return False
+        s.delete(server)
+        return True
+
+
+def tasks_of_remote_server(server_id):
+    """这台服务器下还有多少任务。删服务器前要看一眼，别留孤儿任务。"""
+    with session_scope() as s:
+        rows = s.scalars(
+            select(Task).where(Task.remote_server_id == server_id)
         ).all()
         return len(rows)

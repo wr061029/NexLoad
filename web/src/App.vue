@@ -87,6 +87,10 @@ async function logout() {
           <span class="nav-icon">▤</span>
           <span class="nav-text">文件管理</span>
         </router-link>
+        <router-link to="/remote" class="nav-item">
+          <span class="nav-icon">⇅</span>
+          <span class="nav-text">FTP / SFTP</span>
+        </router-link>
         <router-link to="/cloud" class="nav-item">
           <span class="nav-icon">☁</span>
           <span class="nav-text">网盘下载</span>

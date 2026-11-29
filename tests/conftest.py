@@ -84,6 +84,11 @@ def client(tmp_path):
 
     task_manager.stop_bt()
 
+    # 任务 id 在每个临时库里都从 1 重新开始，而 manager 是进程级单例。
+    # 不清掉上一个用例留下的"运行中"簿记，新任务会被误判成已在运行，
+    # 永远停在 queued（单独跑没事、全量跑超时，就是这个问题）。
+    task_manager.reset_runtime_state()
+
     application = create_app(start_scheduler=False)
 
     with TestClient(application) as http:
