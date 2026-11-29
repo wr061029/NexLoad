@@ -56,9 +56,9 @@ function accountsOf(provider: string) {
   return accounts.value.filter((a) => a.provider === provider)
 }
 
-/** 卡片左上角的标记。115 用数字，百度用云朵，避免两家看起来一样。 */
+/** 卡片左上角的标记 */
 function providerMark(provider: string): string {
-  return provider === 'p115' ? '115' : '☁'
+  return provider === 'baidu' ? '☁' : '▤'
 }
 
 function openForm(provider: CloudProvider) {
@@ -345,7 +345,7 @@ async function exchangeBaiduCode() {
 
         <el-form label-width="110px">
           <el-form-item label="备注名">
-            <el-input v-model="form.name" placeholder="例如：我的 115 网盘" />
+            <el-input v-model="form.name" placeholder="例如：我的百度网盘" />
           </el-form-item>
 
           <el-form-item

@@ -48,7 +48,7 @@ class Scheduler:
             from app.cloud import PROVIDERS as CLOUD_PROVIDERS
             cloud_protocols = tuple(CLOUD_PROVIDERS)
         except Exception:
-            cloud_protocols = ("baidu", "p115")
+            cloud_protocols = ("baidu",)
 
         groups = (
             ("pull", ("http", "https", "ftp", "sftp"), get_int("max_tasks_http", 2)),

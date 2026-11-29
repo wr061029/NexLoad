@@ -138,7 +138,6 @@ function formatSpeed(bytes: number): string {
 
 const CLOUD_LABELS: Record<string, string> = {
   baidu: '百度网盘',
-  p115: '115 网盘',
 }
 
 /** 网盘任务：和普通 HTTP 一样在同一个列表里，只是名字下面标明来源 */

@@ -16,7 +16,7 @@ import hashlib
 import json
 import re
 import time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 import requests
 
@@ -272,9 +272,12 @@ def resolve(cred, file_id):
     if not dlink:
         raise CloudError("百度网盘没有返回下载地址（可能是会员/权限限制）：%s" % payload)
 
-    # dlink 有时带不对的域名，补上 https
+    # dlink 有时给的是 http，补成 https。
+    # 只对百度自己的域名做这件事 —— 无差别升级会把本地/自建地址也改成 https。
     if dlink.startswith("http://"):
-        dlink = "https://" + dlink[len("http://"):]
+        host = urlparse(dlink).hostname or ""
+        if "baidu" in host:
+            dlink = "https://" + dlink[len("http://"):]
 
     # 直链本身还要过一层身份校验：只带 UA 会返回
     # {"error_code":31045,"error_msg":"user not exists"}。

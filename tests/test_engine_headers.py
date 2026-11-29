@@ -1,6 +1,6 @@
 """引擎自定义请求头的测试。
 
-网盘直链离开特定 UA/Referer 就 403（115 要 Referer，百度要 pan.baidu.com）。
+网盘直链离开特定 UA/Referer 就 403（百度要 pan.baidu.com）。
 引擎以前不支持传头，这一步不补上，网盘下载根本连不上。
 """
 
@@ -58,7 +58,7 @@ def guard_server():
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     srv.payload = PAYLOAD
     srv.required = {
-        "Referer": "https://115.com/",
+        "Referer": "https://pan.baidu.com/",
         "User-Agent": "NexLoad/0.1 test",
     }
     srv.base = "http://127.0.0.1:%d" % srv.server_address[1]
@@ -77,7 +77,7 @@ def test_download_with_required_headers(guard_server, tmp_path):
         threads=4,
         block_mb=1,
         headers={
-            "Referer": "https://115.com/",
+            "Referer": "https://pan.baidu.com/",
             "User-Agent": "NexLoad/0.1 test",
         },
     )
@@ -104,7 +104,7 @@ def test_headers_skip_mirror_substitution(guard_server, tmp_path):
         threads=2,
         block_mb=1,
         headers={
-            "Referer": "https://115.com/",
+            "Referer": "https://pan.baidu.com/",
             "User-Agent": "NexLoad/0.1 test",
         },
         mirrors=["https://mirror.example.com/"],

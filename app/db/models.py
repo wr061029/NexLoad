@@ -180,7 +180,7 @@ class CloudAccount(Base):
     __tablename__ = "cloud_accounts"
 
     id = Column(Integer, primary_key=True)
-    # baidu / p115
+    # baidu
     provider = Column(String(16), nullable=False, index=True)
     # 用户自己起的名字，多账号时区分（"我的 115"）
     name = Column(String(64), nullable=False, default="")

@@ -4,12 +4,11 @@
 模块必须提供 PROVIDER / LABEL / CREDENTIAL_FIELDS / check / list_files / resolve。
 """
 
-from app.cloud import baidu, p115
+from app.cloud import baidu
 from app.cloud.base import CloudError, dump_credential, load_credential
 
 PROVIDERS = {
     baidu.PROVIDER: baidu,
-    p115.PROVIDER: p115,
 }
 
 
