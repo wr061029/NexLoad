@@ -282,3 +282,24 @@ def test_cannot_delete_account_with_tasks(client, fake_cloud):
     r = client.delete("/api/cloud/accounts/%d" % account_id)
     assert r.status_code == 409
     assert "任务" in r.json()["detail"]
+
+
+def test_unknown_provider_account_does_not_break_list(client):
+    """适配器下线后，库里遗留的账号不能让整个列表接口挂掉。
+
+    这是真实发生过的：回退 WebDAV 支持后，那几个测试账号还在库里，
+    而 PROVIDERS 里已经没有 webdav 了。
+    """
+    from app.db import repository as repo
+
+    login(client)
+    repo.create_cloud_account("gone_provider", "已下线的账号", "{}")
+
+    r = client.get("/api/cloud/accounts")
+    assert r.status_code == 200
+
+    items = r.json()["items"]
+    assert len(items) == 1
+    assert "已下线" in items[0]["provider_label"]
+    # 解析失败时绝不该把凭据原文吐出来
+    assert items[0]["credential"] == {}

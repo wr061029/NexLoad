@@ -54,15 +54,24 @@ def _mask(module, credential):
 
 
 def _account_payload(account):
-    module = get_provider(account.provider)
+    # 适配器可能已经被下线（比如某个网盘支持被移除），而库里还留着记录。
+    # 这种情况下要能正常显示，不能让整个列表接口 500。
+    try:
+        module = get_provider(account.provider)
+        label = module.LABEL
+        credential = _mask(module, account.credential)
+    except CloudError:
+        label = "%s（已下线）" % account.provider
+        credential = {}
+
     return {
         "id": account.id,
         "provider": account.provider,
-        "provider_label": module.LABEL,
+        "provider_label": label,
         "name": account.name,
         "status": account.status or "",
         "checked_at": account.checked_at.isoformat() if account.checked_at else "",
-        "credential": _mask(module, account.credential),
+        "credential": credential,
     }
 
 
