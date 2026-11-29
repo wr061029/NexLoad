@@ -12,6 +12,11 @@ const mocks = vi.hoisted(() => ({
   ),
   makeDir: vi.fn(),
   uploadFile: vi.fn(),
+  // 上传到网盘那条路（含目标目录选择器）
+  cloudAccounts: vi.fn(),
+  cloudFiles: vi.fn(),
+  startUpload: vi.fn(),
+  getUpload: vi.fn(),
 }))
 
 vi.mock('../../api', () => ({
@@ -26,6 +31,10 @@ vi.mock('../../api', () => ({
     archiveUrl: mocks.archiveUrl,
     makeDir: mocks.makeDir,
     uploadFile: mocks.uploadFile,
+    cloudAccounts: mocks.cloudAccounts,
+    cloudFiles: mocks.cloudFiles,
+    startUpload: mocks.startUpload,
+    getUpload: mocks.getUpload,
   },
 }))
 
@@ -388,5 +397,122 @@ describe('FilesView', () => {
 
     expect(mocks.makeDir).toHaveBeenCalledWith('', '新目录')
     expect(mocks.listFiles).toHaveBeenCalled()
+  })
+
+  /* ------------------------------ 上传到网盘：目标目录选择器 ------------------------------ */
+
+  const ACCOUNT = {
+    id: 1,
+    provider: 'baidu',
+    provider_label: '百度网盘',
+    name: '我的百度',
+    status: 'ok',
+    credential: {},
+    checked_at: null,
+  }
+
+  function dirsAt(path: string) {
+    if (path === '/' || path === 'root') {
+      return {
+        provider: 'baidu',
+        path: 'root',
+        items: [
+          { file_id: '11', nav_id: '/apps', name: 'apps', is_dir: true, size: 0, updated_at: '', path: '/apps' },
+          { file_id: '22', nav_id: '/我的资源', name: '我的资源', is_dir: true, size: 0, updated_at: '', path: '/我的资源' },
+          { file_id: '33', name: 'a.txt', is_dir: false, size: 10, updated_at: '', path: '/a.txt' },
+        ],
+        next_marker: '',
+      }
+    }
+    return {
+      provider: 'baidu',
+      path,
+      items: [
+        { file_id: '44', nav_id: path + '/NexLoad', name: 'NexLoad', is_dir: true, size: 0, updated_at: '', path: path + '/NexLoad' },
+      ],
+      next_marker: '',
+    }
+  }
+
+  async function openUploadDialog(wrapper: any) {
+    const row = wrapper.findAll('.file-row').find((r: any) => r.text().includes('a.iso'))!
+    const button = row.findAll('button').find((b: any) => b.text().includes('上传'))!
+    await button.trigger('click')
+    await flushPromises()
+  }
+
+  it('选择目录会列出网盘里的文件夹（只列目录，不列文件）', async () => {
+    mocks.cloudAccounts.mockResolvedValue({ items: [ACCOUNT] })
+    mocks.cloudFiles.mockImplementation(async (_id: number, path: string) => dirsAt(path))
+
+    const wrapper = mountView()
+    await flushPromises()
+    await openUploadDialog(wrapper)
+
+    const pick = wrapper.findAll('button').find((b) => b.text().trim() === '选择')!
+    await pick.trigger('click')
+    await flushPromises()
+
+    expect(mocks.cloudFiles).toHaveBeenCalledWith(1, '/')
+    const rows = wrapper.findAll('.picker-row')
+    expect(rows.length).toBe(2)                       // apps / 我的资源
+    expect(rows.map((r) => r.text()).join(' ')).not.toContain('a.txt')
+  })
+
+  it('点文件夹进入下一层，确认后回填目标目录并用于上传', async () => {
+    mocks.cloudAccounts.mockResolvedValue({ items: [ACCOUNT] })
+    mocks.cloudFiles.mockImplementation(async (_id: number, path: string) => dirsAt(path))
+    mocks.startUpload.mockResolvedValue({
+      id: 'job1', path: 'a.iso', name: 'a.iso', size: 100, sent: 0,
+      percent: 0, remote_dir: '', account_id: 1, provider: 'baidu',
+      status: 'uploading', error: '', started_at: 0,
+    })
+    mocks.getUpload.mockResolvedValue({
+      id: 'job1', path: 'a.iso', name: 'a.iso', size: 100, sent: 100,
+      percent: 100, remote_dir: '', account_id: 1, provider: 'baidu',
+      status: 'done', error: '', started_at: 0,
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+    await openUploadDialog(wrapper)
+
+    await wrapper.findAll('button').find((b) => b.text().trim() === '选择')!.trigger('click')
+    await flushPromises()
+
+    // 进入 apps → 出现 NexLoad
+    await wrapper.findAll('.picker-row')[0].trigger('click')
+    await flushPromises()
+    expect(mocks.cloudFiles).toHaveBeenLastCalledWith(1, '/apps')
+
+    await wrapper.findAll('.picker-row')[0].trigger('click')
+    await flushPromises()
+    expect(mocks.cloudFiles).toHaveBeenLastCalledWith(1, '/apps/NexLoad')
+
+    // 在这里上传 → 回填
+    await wrapper.findAll('button').find((b) => b.text().includes('在这里上传'))!.trigger('click')
+    await flushPromises()
+
+    const dirInput = wrapper
+      .findAll('.el-dialog input')
+      .find((i) => (i.element as HTMLInputElement).value === '/apps/NexLoad')
+    expect(dirInput).toBeTruthy()
+
+    // 开始上传时带上选好的目录
+    await wrapper.findAll('button').find((b) => b.text().includes('开始上传'))!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.startUpload).toHaveBeenCalledWith(1, 'a.iso', '/apps/NexLoad')
+  })
+
+  it('没有网盘账号时「选择」按钮不可用', async () => {
+    mocks.cloudAccounts.mockResolvedValue({ items: [] })
+
+    const wrapper = mountView()
+    await flushPromises()
+    await openUploadDialog(wrapper)
+
+    const pick = wrapper.findAll('button').find((b) => b.text().trim() === '选择')!
+    expect(pick.attributes('disabled')).toBeDefined()
   })
 })

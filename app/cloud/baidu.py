@@ -330,6 +330,31 @@ UPLOAD_BLOCK = 4 * 1024 * 1024
 
 # 百度的 xpan 接口要认这个 UA；不带的话有些接口会返回残缺响应
 API_HEADERS = {"User-Agent": "pan.baidu.com"}
+
+
+def _normalize_remote_dir(remote_dir):
+    """把用户填的目标目录规整成百度的绝对路径。
+
+    前端的目录选择器给的是绝对路径，但用户也可能手填 "apps/NexLoad"。
+    百度只认以 / 开头的路径，所以这里统一补上；顺手挡掉 ".."。
+    """
+    folder = str(remote_dir or "").replace("\\", "/").strip()
+    if not folder:
+        return ""
+
+    # 前端的目录接口用不带斜杠的 "root" 表示根；但 "/root" 是真实存在的目录名，
+    # 不能一起当成根（否则用户在 /root 里上传会跑到根目录去）
+    if folder.lower() == "root":
+        return ""
+
+    if not folder.startswith("/"):
+        folder = "/" + folder
+
+    parts = [part for part in folder.split("/") if part]
+    if any(part == ".." for part in parts):
+        raise CloudError("目标目录不能包含 ..")
+
+    return "/" + "/".join(parts) if parts else ""
 SUPERFILE_URL = "https://d.pcs.baidu.com/rest/2.0/pcs/superfile2"
 
 
@@ -357,7 +382,7 @@ def upload(cred, local_path, remote_dir="", on_progress=None, cancel_event=None)
 
     name = os.path.basename(local_path)
     size = os.path.getsize(local_path)
-    folder = (remote_dir or "/").rstrip("/")
+    folder = _normalize_remote_dir(remote_dir)
     remote_path = "%s/%s" % (folder, name) if folder else "/%s" % name
 
     blocks = _block_md5(local_path)

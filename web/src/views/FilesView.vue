@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -6,7 +6,7 @@ import { Back, Delete, Download, FolderOpened, Refresh, Search } from '@element-
 
 import { api, ApiError } from '../api'
 import { formatBytes } from '../taskui'
-import type { CloudAccount, FileItem, FileListing, UploadJob } from '../types'
+import type { CloudAccount, CloudFile, FileItem, FileListing, UploadJob } from '../types'
 
 const router = useRouter()
 
@@ -307,6 +307,58 @@ const upload = reactive({
   busy: false,
 })
 let uploadTimer: number | null = null
+
+/* 目标目录选择器：浏览网盘目录，选一个作为上传目标 */
+const picker = reactive({
+  visible: false,
+  path: '/',
+  dirs: [] as CloudFile[],
+  loading: false,
+})
+
+async function loadPicker(path: string) {
+  picker.loading = true
+  try {
+    const data = await api.cloudFiles(upload.accountId, path || '/')
+    picker.dirs = (data.items || []).filter((item) => item.is_dir)
+    // 后端对根目录回的是 "root"，界面上要显示成 "/"
+    picker.path = data.path === 'root' || !data.path ? '/' : data.path
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '读取网盘目录失败')
+    picker.dirs = []
+  } finally {
+    picker.loading = false
+  }
+}
+
+function openPicker() {
+  if (!upload.accountId) {
+    ElMessage.warning('先选一个网盘账号')
+    return
+  }
+  picker.visible = true
+  loadPicker(upload.remoteDir || '/')
+}
+
+function pickerEnter(dir: CloudFile) {
+  // 进目录用 nav_id：百度是绝对路径，和 file_id（fs_id）不是一回事
+  loadPicker(dir.nav_id || dir.path || dir.file_id)
+}
+
+function pickerUp() {
+  if (picker.path === '/' || !picker.path) return
+  const parent = picker.path.replace(/\/[^/]+\/?$/, '')
+  loadPicker(parent || '/')
+}
+
+function pickerConfirm() {
+  upload.remoteDir = picker.path === '/' ? '/' : picker.path
+  picker.visible = false
+}
+
+function pickerCrumbLabel(path: string) {
+  return path === '/' ? '根目录' : path
+}
 
 async function openUpload(item: FileItem) {
   if (item.is_dir) {
@@ -666,7 +718,13 @@ function formatTime(epoch: number): string {
           </el-select>
         </el-form-item>
         <el-form-item label="目标目录">
-          <el-input v-model="upload.remoteDir" placeholder="/（根目录）" />
+          <div class="dir-picker-row">
+            <el-input v-model="upload.remoteDir" placeholder="/（根目录）" />
+            <el-button :disabled="!upload.accountId" @click="openPicker">选择</el-button>
+          </div>
+          <div class="setting-hint">
+            点「选择」浏览网盘目录；也可以直接填路径，例如 /apps/NexLoad。
+          </div>
         </el-form-item>
       </el-form>
 
@@ -686,6 +744,38 @@ function formatTime(epoch: number): string {
         <el-button @click="upload.visible = false">关闭</el-button>
         <el-button type="primary" :loading="upload.busy" @click="submitUpload">
           开始上传
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 选择上传目录 -->
+    <el-dialog v-model="picker.visible" title="选择上传目录" width="560px">
+      <div class="picker-bar">
+        <span class="picker-current">{{ pickerCrumbLabel(picker.path) }}</span>
+        <span class="spacer" />
+        <el-button size="small" :disabled="picker.path === '/'" @click="pickerUp">上一级</el-button>
+      </div>
+
+      <div v-loading="picker.loading" class="picker-list">
+        <div
+          v-for="dir in picker.dirs"
+          :key="dir.file_id"
+          class="picker-row"
+          @click="pickerEnter(dir)"
+        >
+          <span class="picker-icon">📁</span>
+          <span class="picker-name">{{ dir.name }}</span>
+          <span class="picker-go">›</span>
+        </div>
+        <div v-if="!picker.loading && picker.dirs.length === 0" class="picker-empty">
+          这个目录下没有子文件夹，可以直接在这里上传
+        </div>
+      </div>
+
+      <template #footer>
+        <el-button @click="picker.visible = false">取消</el-button>
+        <el-button type="primary" @click="pickerConfirm">
+          在这里上传
         </el-button>
       </template>
     </el-dialog>

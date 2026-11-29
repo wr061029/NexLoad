@@ -181,3 +181,33 @@ def test_create_errno_is_translated(fake, monkeypatch, tmp_path):
     text = str(exc.value)
     assert "-10" in text
     assert "限流" in text or "配额" in text
+
+
+def test_upload_normalizes_relative_dir(fake, tmp_path):
+    """手填 "apps/NexLoad" 也要变成绝对路径 /apps/NexLoad。"""
+    sample = tmp_path / "n.txt"
+    sample.write_bytes(b"hello")
+
+    baidu.upload(dict(CRED), str(sample), remote_dir="apps/NexLoad")
+    assert fake.precreate_forms[-1]["path"] == "/apps/NexLoad/n.txt"
+
+
+def test_upload_treats_bare_root_as_root(fake, tmp_path):
+    """前端目录接口用 "root" 表示根，不能变成 /root。"""
+    sample = tmp_path / "r.txt"
+    sample.write_bytes(b"hello")
+
+    baidu.upload(dict(CRED), str(sample), remote_dir="root")
+    assert fake.precreate_forms[-1]["path"] == "/r.txt"
+
+
+def test_upload_rejects_parent_segments(fake, tmp_path):
+    """目标目录里带 .. 直接拒，不要拼出一个逃逸路径。"""
+    from app.cloud.base import CloudError
+
+    sample = tmp_path / "x.txt"
+    sample.write_bytes(b"x")
+
+    with pytest.raises(CloudError) as exc:
+        baidu.upload(dict(CRED), str(sample), remote_dir="/apps/../../etc")
+    assert ".." in str(exc.value)
