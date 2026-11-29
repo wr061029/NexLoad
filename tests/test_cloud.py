@@ -180,4 +180,4 @@ def test_create_errno_is_translated(fake, monkeypatch, tmp_path):
         baidu.upload(dict(CRED), str(sample))
     text = str(exc.value)
     assert "-10" in text
-    assert "审核" in text or "写入权限" in text
+    assert "限流" in text or "配额" in text
