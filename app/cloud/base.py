@@ -99,8 +99,13 @@ class TokenCache:
 
 
 def load_credential(raw):
+    """凭据可以是 JSON 字符串，也可以是已经解析好的 dict。
+
+    对 dict **不做拷贝**：适配器会在里面写回刷新后的 refresh_token
+    （百度的一次性令牌），拷贝了调用方就看不到，令牌也就丢了。
+    """
     if isinstance(raw, dict):
-        return dict(raw)
+        return raw
     try:
         data = json.loads(raw or "{}")
     except ValueError:

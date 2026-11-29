@@ -36,9 +36,31 @@ def catalog():
     return items
 
 
+def call_with(account, func):
+    """用账号的凭据调用适配器，并把可能被刷新的凭据写回数据库。
+
+    为什么必须有这一步：**百度的 refresh_token 是一次性的**。
+    每换一次 access_token，百度就作废旧的、返回一个新的；不立刻落库的话，
+    下次拿着旧的去换会得到 "refresh token has been used"，从此再也进不去，
+    只能重新授权。
+
+    适配器本身不碰数据库（那是它的边界），所以刷新结果只能由调用方保存。
+    """
+    from app.db import repository as repo
+
+    cred = load_credential(account.credential)
+    try:
+        return func(cred)
+    finally:
+        fresh = dump_credential(cred)
+        if fresh != (account.credential or ""):
+            repo.update_cloud_account(account.id, credential=fresh)
+
+
 __all__ = [
     "CloudError",
     "PROVIDERS",
+    "call_with",
     "catalog",
     "dump_credential",
     "get",

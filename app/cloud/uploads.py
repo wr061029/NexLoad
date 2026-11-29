@@ -14,8 +14,8 @@ import threading
 import time
 import uuid
 
+from app.cloud import call_with
 from app.cloud import get as get_provider
-from app.cloud import load_credential
 from app.cloud.base import CloudError
 from app.db import repository as repo
 
@@ -96,13 +96,14 @@ def _run(job, account, module):
             job["sent"] = int(sent)
 
     try:
-        module.upload(
-            load_credential(account.credential),
+        # call_with：上传过程中 access_token 可能被换掉，凭据要落库
+        call_with(account, lambda cred: module.upload(
+            cred,
             job["path"],
             job["remote_dir"],
             on_progress=on_progress,
             cancel_event=job["cancel"],
-        )
+        ))
     except CloudError as exc:
         with _lock:
             job["status"] = "failed"

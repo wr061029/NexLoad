@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.cloud import CloudError
+from app.cloud import call_with as cloud_call
 from app.cloud import catalog as provider_catalog
 from app.cloud import dump_credential, get as get_provider, load_credential
 from app.core import settings_store as store
@@ -172,15 +173,14 @@ def check_account(account_id: int):
     module = get_provider(account.provider)
 
     try:
-        info = module.check(load_credential(account.credential))
+        # call_with 会把可能刷新过的 refresh_token 写回库
+        info = cloud_call(account, lambda cred: module.check(cred))
     except CloudError as exc:
         repo.update_cloud_account(account_id, status=str(exc)[:32])
         return {"ok": False, "error": str(exc),
                 "account": _account_payload(_load_account(account_id))}
 
-    repo.update_cloud_account(account_id, status="ok",
-                              credential=dump_credential(info.get("credential")
-                                                         or load_credential(account.credential)))
+    repo.update_cloud_account(account_id, status="ok")
     return {"ok": True, "account": _account_payload(_load_account(account_id))}
 
 
@@ -205,8 +205,9 @@ def list_files(account_id: int, path: str = Query("root"), marker: str = Query("
     module = get_provider(account.provider)
 
     try:
-        items, next_marker = module.list_files(
-            load_credential(account.credential), path or "root", marker=marker)
+        items, next_marker = cloud_call(
+            account,
+            lambda cred: module.list_files(cred, path or "root", marker=marker))
     except CloudError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

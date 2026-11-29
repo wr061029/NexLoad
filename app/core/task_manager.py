@@ -486,8 +486,8 @@ class TaskManager:
         刻意不把直链写进数据库 —— 它几小时就失效，存下来只会让任务
         在几小时后变成"永远失败"。库里存的是 file_id，每次下载前重新解析。
         """
+        from app.cloud import call_with
         from app.cloud import get as get_provider
-        from app.cloud import load_credential
         from app.cloud.base import CloudError
 
         task_id = task.id
@@ -496,11 +496,11 @@ class TaskManager:
             raise engine.DownloadError("网盘账号已被删除，无法解析直链")
 
         module = get_provider(account.provider)
-        cred = load_credential(account.credential)
 
         repo.log_event(task_id, "解析直链（%s）…" % module.LABEL)
         try:
-            link = module.resolve(cred, task.cloud_file_id)
+            # call_with 会把刷新过的 refresh_token 写回库（百度的一次性令牌）
+            link = call_with(account, lambda cred: module.resolve(cred, task.cloud_file_id))
         except CloudError as exc:
             raise engine.DownloadError("网盘解析失败：%s" % exc)
 
@@ -508,7 +508,10 @@ class TaskManager:
             """直链过期时由引擎回调。返回新直链，失败返回空串。"""
             repo.log_event(task_id, "直链已过期，正在重新解析…", "warn")
             try:
-                return module.resolve(cred, task.cloud_file_id).get("url", "")
+                fresh = repo.get_cloud_account(task.cloud_account_id) or account
+                return call_with(
+                    fresh,
+                    lambda cred: module.resolve(cred, task.cloud_file_id).get("url", ""))
             except CloudError as exc:
                 repo.log_event(task_id, "重新解析失败：%s" % exc, "warn")
                 return ""

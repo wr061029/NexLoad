@@ -144,7 +144,17 @@ def access_token(cred, force=False):
         "client_id": cred["app_key"],
         "client_secret": cred["secret_key"],
     }
-    payload = http_json("GET", TOKEN_URL, params=params)
+    try:
+        payload = http_json("GET", TOKEN_URL, params=params)
+    except CloudError as exc:
+        text = str(exc)
+        # 百度的 refresh_token 只能用一次。用过了就再也换不出来，
+        # 只能让用户重新授权 —— 这个必须说清楚，不然会以为是凭据填错了。
+        if "has been used" in text or "expired_token" in text:
+            raise CloudError(
+                "百度的 refresh_token 已经用过了（它是一次性的）。"
+                "请到「网盘下载」页重新走一次授权，换一个新的 refresh_token。")
+        raise
 
     token = payload.get("access_token")
     if not token:
@@ -152,7 +162,9 @@ def access_token(cred, force=False):
 
     _tokens.put(key, token, payload.get("expires_in", 2592000))
 
-    if payload.get("refresh_token") and payload["refresh_token"] != cred.get("refresh_token"):
+    # 百度每次换 token 都会给一个新的 refresh_token，旧的立刻作废。
+    # 这里必须把新的写回 cred，调用方再负责落库（见 app/cloud/__init__.call_with）。
+    if payload.get("refresh_token"):
         cred["refresh_token"] = payload["refresh_token"]
     return token
 
