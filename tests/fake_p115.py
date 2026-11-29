@@ -96,6 +96,42 @@ class P115Handler(BaseHTTPRequestHandler):
 
         return self._json({"state": False, "error": "未知接口 %s" % path})
 
+    def do_POST(self):
+        """上传：初始化拿 OSS 表单参数，然后 OSS 那条直接收整个 multipart。"""
+        srv = self.server
+        path = self.path.partition("?")[0]
+        base = "http://127.0.0.1:%d" % srv.server_address[1]
+
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else b""
+
+        if path == "/upload_init":
+            # 真实 115：下载能用的 cookie，上传接口可能已经过期
+            if not self._cookie_ok():
+                return self._json({"state": False, "errmsg": "账号未登录，上传失败"})
+            srv.upload_inits += 1
+            return self._json({
+                "object": "obj-abc123",
+                "accessid": "LTAI-abc",
+                "host": base + "/oss",
+                "policy": "cG9saWN5",
+                "signature": "c2ln",
+                "expire": 1795964377,
+                "callback": "Y2FsbGJhY2s=",
+            })
+
+        if path == "/oss":
+            # 不解析 multipart，只记下收到了多大的 body
+            srv.upload_bodies.append({"size": length,
+                                      "type": self.headers.get("Content-Type", ""),
+                                      "body": body})
+            return self._json({
+                "state": True, "message": "", "code": 0,
+                "data": {"file_name": "uploaded", "file_id": "3573113988726130375"},
+            })
+
+        return self._json({"state": False, "error": "未知 POST 接口"}, code=404)
+
     def _serve_file(self):
         payload = self.server.payload
         total = len(payload)
@@ -123,5 +159,7 @@ def start(payload=None):
     """起一个假 115，返回 (server, base_url)。用完记得 server.shutdown()。"""
     srv = ThreadingHTTPServer(("127.0.0.1", 0), P115Handler)
     srv.payload = payload or PAYLOAD
+    srv.upload_inits = 0
+    srv.upload_bodies = []
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, "http://127.0.0.1:%d" % srv.server_address[1]

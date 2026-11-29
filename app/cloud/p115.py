@@ -16,6 +16,7 @@
 - 风控较严：并发要低（默认 2），别用异常 UA
 """
 
+import os
 import re
 
 import requests
@@ -25,6 +26,9 @@ from app.cloud.base import (
     http_json,
     load_credential,
 )
+
+# 115 的上传初始化接口。body 只要四个字段，多带会被当成非法请求。
+UPLOAD_INIT_URL = "https://uplb.115.com/3.0/sampleinitupload.php"
 
 PROVIDER = "p115"
 LABEL = "115 网盘"
@@ -281,22 +285,135 @@ def parse_cookie(text):
             if re.match(r"^[A-Za-z_]+$", key)}
 
 
-def upload(cred, local_path, remote_dir="", on_progress=None, cancel_event=None):
-    """115 上传：暂未实现，原因写清楚。
+def upload(cred, local_path, remote_dir="/", on_progress=None, cancel_event=None):
+    """把本地文件传到 115（OSS 表单直传 + 回调登记）。
 
-    下载是"取一个链接"，上传是"把字节推到阿里云 OSS"。115 的上传走的是
-    STS 临时凭据 + OSS 直传 + 回站登记三段：
+    实测出来的流程，和下载一样也是一步步试出来的：
 
-        1. GET uplb.115.com/3.0/getuploadinfo.php
-           → {"endpoint": "https://oss-cn-shenzhen.aliyuncs.com", ...}
-        2. GET uplb.115.com/3.0/gettoken.php
-           → {"AccessKeyId", "AccessKeySecret", "SecurityToken"}
-        3. 用这套 STS 凭据向 OSS 上传（要自己实现 OSS 的签名 / POST policy）
-        4. 回 115 登记文件，拿到 pickcode
+        1. POST uplb.115.com/3.0/sampleinitupload.php
+           body 只要四个字段：userid / filename / filesize / target
+           （多带 appid、fileid、token 之类的反而被拒，返回"账号未登录"）
+           → {"object", "accessid", "host", "policy", "signature", "callback"}
 
-    第 3 步是整个工作量的大头，而且 OSS 的签名细节要靠抓包对齐。
-    没实现的事情不假装实现 —— 与其给一个"点了没反应"的按钮，不如直说。
+        2. 把文件以 multipart/form-data 直接 POST 给 OSS：
+           key / policy / OSSAccessKeyId / signature / callback / file
+           OSS 收完会按 callback 里带的地址回调 115 的
+           samplecompleteupload.php，由它登记文件并返回结果。
+
+    所以"登记"这一步不是我们做的，是 OSS 替我们回调的 —— 这也解释了
+    为什么 gettoken.php 那套 STS 凭据用不上：真正在用的是这里的 policy 签名。
     """
-    raise CloudError(
-        "115 上传暂未实现（需要 OSS STS 直传 + 签名）。"
-        "目前可以先下后传的只有百度网盘。")
+    cred = load_credential(cred)
+    _require(cred)
+
+    if not os.path.isfile(local_path):
+        raise CloudError("文件不存在：%s" % local_path)
+
+    name = os.path.basename(local_path)
+    size = os.path.getsize(local_path)
+    if size <= 0:
+        raise CloudError("空文件不支持上传")
+
+    # 115 的目录用 cid 表示，根目录是 0；前端传 "/" 就当根目录
+    cid = str(remote_dir or "0").strip().strip("/") or "0"
+    if not cid.isdigit():
+        cid = "0"
+
+    uid = _cookie_dict(cred["cookie"]).get("UID", "").split("_")[0]
+    if not uid.isdigit():
+        raise CloudError("cookie 里的 UID 格式不对，取不到数字 userid")
+
+    # 1) 拿 OSS 表单参数
+    try:
+        resp = requests.post(
+            UPLOAD_INIT_URL,
+            headers={**_headers(cred),
+                     "Accept": "application/json, text/javascript, */*; q=0.01",
+                     "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                     "Origin": "https://115.com"},
+            data={
+                "userid": uid,
+                "filename": name,
+                "filesize": size,
+                "target": "U_1_%s" % cid,
+            },
+            timeout=30,
+        )
+    except requests.RequestException as exc:
+        raise CloudError("申请上传参数失败：%s" % exc)
+
+    try:
+        info = resp.json()
+    except ValueError:
+        raise CloudError("上传初始化返回的不是 JSON：%s" % resp.text[:120])
+
+    if not info.get("object"):
+        # 实测：下载能用的 cookie，上传接口可能已经不认了。
+        # 上传走的是 uplb.115.com，对登录态的新鲜度要求比 webapi 高。
+        text = str(info)
+        if "登录" in text:
+            raise CloudError(
+                "115 说账号未登录。下载能用的 cookie 未必能上传 —— "
+                "请到「网盘下载」页重新绑定一次，复制最新的整段 Cookie。")
+        raise CloudError("上传初始化失败：%s" % text[:160])
+
+    if on_progress:
+        on_progress(0)
+
+    # 2) 直接 POST 给 OSS。用文件对象流式上传，不把整个文件读进内存。
+    with open(local_path, "rb") as handle:
+        reader = _ProgressReader(handle, size, on_progress, cancel_event)
+        files = [
+            ("key", (None, info["object"])),
+            ("policy", (None, info["policy"])),
+            ("OSSAccessKeyId", (None, info["accessid"])),
+            ("signature", (None, info["signature"])),
+            ("callback", (None, info["callback"])),
+            ("file", (name, reader, "application/octet-stream")),
+        ]
+        try:
+            result = requests.post(info["host"], files=files, timeout=600)
+        except requests.RequestException as exc:
+            raise CloudError("上传中断：%s" % exc)
+
+    if result.status_code not in (200, 203):
+        raise CloudError("OSS 拒绝了上传（HTTP %d）：%s"
+                         % (result.status_code, result.text[:200]))
+
+    # OSS 会把 115 回调接口的返回值原样带回来
+    try:
+        payload = result.json()
+    except ValueError:
+        payload = {}
+
+    if payload.get("state") is False:
+        raise CloudError("115 登记失败：%s" % str(payload)[:200])
+
+    if on_progress:
+        on_progress(size)
+    return {"path": name, "size": size, "response": payload}
+
+
+class _ProgressReader:
+    """包一层文件对象：上传时报告进度，并响应取消。"""
+
+    def __init__(self, handle, total, on_progress=None, cancel_event=None):
+        self._handle = handle
+        self._total = total
+        self._sent = 0
+        self._on_progress = on_progress
+        self._cancel = cancel_event
+
+    def read(self, size=-1):
+        if self._cancel is not None and self._cancel.is_set():
+            raise CloudError("上传已取消")
+
+        chunk = self._handle.read(size)
+        if chunk:
+            self._sent += len(chunk)
+            if self._on_progress:
+                self._on_progress(min(self._sent, self._total))
+        return chunk
+
+    def __iter__(self):
+        return iter(lambda: self.read(65536), b"")

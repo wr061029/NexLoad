@@ -1,4 +1,4 @@
-"""网盘适配器的测试（115 + 百度）。
+﻿"""网盘适配器的测试（115 + 百度）。
 
 全部打本地假服务器：不联网、不需要真账号，但走的是真实请求路径。
 """
@@ -194,3 +194,57 @@ def test_get_unknown_provider():
     with pytest.raises(CloudError) as exc:
         get("unknown")
     assert "不支持的网盘" in str(exc.value)
+
+
+# ---------------------------------------------------------------- 115 上传
+
+def test_115_upload(fake115, tmp_path, monkeypatch):
+    """上传三步：拿 OSS 表单参数 → 传 OSS → 回调登记。"""
+    base = "http://127.0.0.1:%d" % fake115.server_address[1]
+    monkeypatch.setattr(p115, "UPLOAD_INIT_URL", base + "/upload_init")
+
+    sample = tmp_path / "hello.txt"
+    payload = b"NexLoad upload test\n" * 20
+    sample.write_bytes(payload)
+
+    seen = []
+    result = p115.upload(dict(CRED), str(sample), remote_dir="0",
+                         on_progress=seen.append)
+
+    assert result["size"] == len(payload)
+    # 进度回调要跑到满
+    assert seen and seen[-1] == len(payload)
+    # 初始化只调一次
+    assert fake115.upload_inits == 1
+    # OSS 那条真的收到了 multipart，而且内容里有文件数据
+    assert len(fake115.upload_bodies) == 1
+    body = fake115.upload_bodies[0]
+    assert "multipart/form-data" in body["type"]
+    assert b"NexLoad upload test" in body["body"]
+
+
+def test_115_upload_reports_stale_cookie(fake115, tmp_path, monkeypatch):
+    """下载能用的 cookie 未必能上传 —— 要给用户明确的重绑提示。"""
+    base = "http://127.0.0.1:%d" % fake115.server_address[1]
+    monkeypatch.setattr(p115, "UPLOAD_INIT_URL", base + "/upload_init")
+
+    sample = tmp_path / "x.txt"
+    sample.write_bytes(b"x")
+
+    from app.cloud import CloudError
+
+    # UID 必须是数字前缀，否则更早就报"格式不对"，到不了登录校验
+    bad = {"cookie": "UID=12345_A1_1; CID=y; SEID=z; KID=w"}
+    with pytest.raises(CloudError) as exc:
+        p115.upload(bad, str(sample), remote_dir="0")
+    assert "重新绑定" in str(exc.value) or "未登录" in str(exc.value)
+
+
+def test_115_upload_rejects_empty_file(fake115, tmp_path):
+    sample = tmp_path / "empty.txt"
+    sample.write_bytes(b"")
+
+    from app.cloud import CloudError
+    with pytest.raises(CloudError) as exc:
+        p115.upload(dict(CRED), str(sample))
+    assert "空文件" in str(exc.value)
