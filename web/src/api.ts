@@ -1,0 +1,126 @@
+import type { MirrorTestResult, Overview, Settings, TaskItem, ThemeImage } from './types'
+
+export class ApiError extends Error {
+  status: number
+
+  constructor(status: number, detail: string) {
+    super(detail)
+    this.status = status
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = {}
+  // 上传文件时必须让浏览器自己带 boundary，手写 Content-Type 会直接坏掉
+  const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData
+  if (init.body && !isFormData) headers['Content-Type'] = 'application/json'
+
+  const res = await fetch(path, {
+    credentials: 'include',
+    ...init,
+    headers: { ...headers, ...((init.headers as Record<string, string>) || {}) },
+  })
+
+  const text = await res.text()
+  let data: unknown = null
+  if (text) {
+    try {
+      data = JSON.parse(text)
+    } catch {
+      data = text
+    }
+  }
+
+  if (!res.ok) {
+    const detail =
+      (data && typeof data === 'object' && 'detail' in data
+        ? String((data as Record<string, unknown>).detail)
+        : '') || res.statusText
+    throw new ApiError(res.status, detail)
+  }
+
+  return data as T
+}
+
+export const api = {
+  status: () =>
+    request<{ authenticated: boolean; password_set: boolean }>('/api/auth/status'),
+
+  login: (password: string) =>
+    request<{ ok: boolean }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
+
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+
+  changePassword: (oldPw: string, newPw: string) =>
+    request<{ ok: boolean }>('/api/auth/password', {
+      method: 'POST',
+      body: JSON.stringify({ old: oldPw, new: newPw }),
+    }),
+
+  listTasks: () => request<{ items: TaskItem[] }>('/api/tasks'),
+
+  getTask: (id: number) => request<TaskItem>(`/api/tasks/${id}`),
+
+  createTask: (payload: {
+    url: string
+    threads?: number | null
+    priority?: number
+    insecure?: boolean
+  }) =>
+    request<TaskItem>('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  createTorrentTask: (file: File, priority = 50) => {
+    const body = new FormData()
+    body.append('file', file)
+    return request<TaskItem>(
+      `/api/tasks/torrent?priority=${encodeURIComponent(String(priority))}`,
+      { method: 'POST', body },
+    )
+  },
+
+  taskAction: (id: number, action: 'pause' | 'resume' | 'cancel' | 'retry') =>
+    request<TaskItem>(`/api/tasks/${id}/${action}`, { method: 'POST' }),
+
+  deleteTask: (id: number, deleteFiles = false) =>
+    request<{ ok: boolean }>(
+      `/api/tasks/${id}?delete_files=${deleteFiles ? 'true' : 'false'}`,
+      { method: 'DELETE' },
+    ),
+
+  getSettings: () => request<Settings>('/api/settings'),
+
+  putSettings: (values: Partial<Settings>) =>
+    request<Settings>('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ values }),
+    }),
+
+  testMirror: (prefix: string) =>
+    request<MirrorTestResult>('/api/settings/mirrors/test', {
+      method: 'POST',
+      body: JSON.stringify({ prefix }),
+    }),
+
+  /** 首页仪表盘数据：计数 / 速度历史 / 磁盘 / 系统 */
+  getOverview: (window: '1h' | '6h' | '24h' = '1h') =>
+    request<Overview>(`/api/overview?window=${window}`),
+
+  listThemeImages: () => request<{ items: ThemeImage[] }>('/api/theme/images'),
+  uploadThemeImage: (file: File) => {
+    const body = new FormData()
+    body.append('file', file)
+    return request<ThemeImage & { type: string }>('/api/theme/images', {
+      method: 'POST',
+      body,
+    })
+  },
+
+  deleteThemeImage: (name: string) =>
+    request<{ ok: boolean }>('/api/theme/images/' + name, { method: 'DELETE' }),
+}

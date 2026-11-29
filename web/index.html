@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/icon.png" />
+    <meta name="theme-color" content="#0e1726" />
+    <title>NexLoad</title>
+    <style>
+      /* 首屏占位：Vue 挂载前的这一小段不能是白屏。
+         路由守卫要等一次 /api/auth/status 往返，慢的时候能有几百毫秒。 */
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #0e1726;
+      }
+      #boot {
+        position: fixed;
+        inset: 0;
+        /* 用 flex 而不是 grid：grid 会把两个子元素各占一行分别居中，
+           点和文字会被拉到屏幕上下两端。 */
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        color: #5f7391;
+        font: 13px -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+      }
+      #boot .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #3b8cff;
+        animation: boot-pulse 1.1s ease-in-out infinite;
+      }
+      @keyframes boot-pulse {
+        0%,
+        100% {
+          transform: scale(0.8);
+          opacity: 0.5;
+        }
+        50% {
+          transform: scale(1.2);
+          opacity: 1;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot .dot {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="boot">
+        <div class="dot"></div>
+        <div>NexLoad 正在启动…</div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

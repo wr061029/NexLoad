@@ -1,0 +1,128 @@
+export interface TaskItem {
+  id: number
+  name: string
+  protocol: string
+  source_url: string
+  source_name: string
+  status: string
+  /** 探测阶段也处在 downloading，但没有字节在动 */
+  phase?: string
+  priority: number
+  save_path: string
+  total_size: number
+  downloaded: number
+  speed: number
+  threads: number
+  retry_count: number
+  max_retries: number
+  error: string
+  /** BT：种子文件数，0 表示还没拿到元数据 */
+  file_count?: number
+  peers?: number
+  seeds?: number
+  uploaded?: number
+  info_hash?: string
+  created_at: string | null
+  updated_at: string | null
+  completed_at: string | null
+  allowed_events?: string[]
+  events?: TaskEvent[]
+}
+
+export interface TaskEvent {
+  ts: string | null
+  level: string
+  message: string
+}
+
+export interface Settings {
+  access_mode: 'private' | 'any' | 'custom'
+  access_cidrs: string
+  mirrors: string[]
+  threads: number
+  block_mb: number
+  max_tasks_http: number
+  max_tasks_bt: number
+  retries: number
+  reserve_ratio: number
+  download_dir: string
+  trust_proxy: boolean
+  /** 空字符串表示不设背景 */
+  theme_background: string
+  /* ---- BT ---- */
+  bt_port: number
+  bt_dht: boolean
+  bt_dht_nodes: string
+  bt_upload_limit_kb: number
+  bt_connections_limit: number
+  bt_seed_after_finish: boolean
+  bt_trackers: string
+  bt_metadata_timeout: number
+  password_set?: boolean
+}
+
+export interface ThemeImage {
+  name: string
+  url: string
+  size: number
+}
+
+/* ---------------- 总览 ---------------- */
+
+export interface OverviewCounts {
+  total: number
+  downloading: number
+  queued: number
+  paused: number
+  verifying: number
+  seeding: number
+  completed: number
+  failed: number
+  cancelled: number
+  active: number
+}
+
+export interface SpeedPoint {
+  t: number
+  down: number
+  up: number
+}
+
+export interface DiskInfo {
+  path: string
+  total: number
+  used: number
+  free: number
+  percent: number
+}
+
+export interface SystemInfo {
+  uptime_seconds: number
+  cpu_percent: number
+  memory_percent: number
+  memory_used: number
+  memory_total: number
+  cpu_count: number
+  platform: string
+  python: string
+}
+
+export interface Overview {
+  counts: OverviewCounts
+  speed: { download: number; history_latest: number }
+  history: { window: string; step: number; points: SpeedPoint[] }
+  disk: DiskInfo | null
+  system: SystemInfo
+  bt: { port: number; torrents: number; trackers: number } | null
+  timestamp: number
+}
+
+export interface MirrorTestResult {
+  prefix: string
+  ok: boolean
+  status: number | null
+  range: boolean | null
+  total: number | null
+  elapsed_ms: number
+  error: string
+}

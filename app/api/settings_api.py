@@ -1,0 +1,150 @@
+"""配置接口 + 镜像站测速。"""
+
+import re
+import time
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from app.core import settings_store as store
+from app.engines import http as engine
+
+router = APIRouter(prefix="/api/settings", tags=["settings"])
+
+# 允许通过 Web 修改的键（password_hash 等敏感字段不在里面）
+EDITABLE = {
+    "access_mode", "access_cidrs", "mirrors",
+    "threads", "block_mb", "max_tasks_http", "max_tasks_bt", "retries",
+    "reserve_ratio", "download_dir", "trust_proxy",
+    "theme_background",
+    # BT
+    "bt_port", "bt_dht", "bt_dht_nodes", "bt_upload_limit_kb",
+    "bt_connections_limit", "bt_seed_after_finish",
+    "bt_trackers", "bt_metadata_timeout",
+}
+
+INT_KEYS = (
+    "threads", "block_mb", "max_tasks_http", "max_tasks_bt", "retries",
+    "bt_port", "bt_upload_limit_kb", "bt_connections_limit",
+    "bt_metadata_timeout",
+)
+
+BOOL_KEYS = ("bt_dht", "bt_seed_after_finish", "trust_proxy")
+
+VALID_ACCESS_MODES = {"private", "any", "custom"}
+
+# 背景图只接受本程序上传的图片地址。不校验的话，用户能把任何 URL
+# （包括外部站点、甚至是 /api/... 这种会被浏览器当资源请求的地址）
+# 塞进来，变成一个开放重定向/SSRF 的小口子。
+THEME_BACKGROUND_RE = re.compile(r"^/uploads/[0-9a-f]{32}\.(png|jpg|webp)$")
+
+# 测速用一个稳定的公开文件，只读 1 个字节，几乎不耗流量
+TEST_TARGET = ("https://github.com/cli/cli/releases/download/"
+               "v2.106.0/gh_2.106.0_macOS_amd64.zip")
+
+
+@router.get("")
+def get_settings():
+    data = store.public()
+    data["password_set"] = bool(store.get("password_hash"))
+    return data
+
+
+class SettingsUpdate(BaseModel):
+    values: dict
+
+
+@router.put("")
+def update_settings(body: SettingsUpdate):
+    values = dict(body.values or {})
+    for key in values:
+        if key not in EDITABLE:
+            raise HTTPException(status_code=400, detail="不可修改的配置项: %s" % key)
+
+    if "access_mode" in values and values["access_mode"] not in VALID_ACCESS_MODES:
+        raise HTTPException(status_code=400, detail="access_mode 只能是 private/any/custom")
+
+    if "access_cidrs" in values:
+        import ipaddress
+        bad = []
+        for cidr in str(values["access_cidrs"]).split(","):
+            cidr = cidr.strip()
+            if not cidr:
+                continue
+            try:
+                ipaddress.ip_network(cidr, strict=False)
+            except ValueError:
+                bad.append(cidr)
+        if bad:
+            raise HTTPException(status_code=400,
+                                detail="这些网段格式不对: %s" % ", ".join(bad))
+
+    if "mirrors" in values:
+        mirrors = values["mirrors"]
+        if not isinstance(mirrors, list):
+            raise HTTPException(status_code=400, detail="mirrors 必须是列表")
+        values["mirrors"] = [m.strip().rstrip("/") + "/"
+                             for m in mirrors if str(m).strip().startswith("http")]
+
+    if "theme_background" in values:
+        background = str(values["theme_background"] or "").strip()
+        if background and not THEME_BACKGROUND_RE.match(background):
+            raise HTTPException(
+                status_code=400,
+                detail="背景图必须是本程序上传的图片（在设置页上传后再选择）")
+        values["theme_background"] = background
+
+    for key, value in values.items():
+        if key in INT_KEYS:
+            try:
+                values[key] = max(1, int(value))
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="%s 必须是整数" % key)
+        elif key in BOOL_KEYS:
+            values[key] = bool(value)
+
+    if "bt_port" in values and not (1 <= values["bt_port"] <= 65535):
+        raise HTTPException(status_code=400, detail="BT 端口必须在 1-65535 之间")
+
+    if "bt_dht_nodes" in values:
+        import re as _re
+        nodes = str(values["bt_dht_nodes"] or "").strip()
+        for node in [n.strip() for n in nodes.split(",") if n.strip()]:
+            if not _re.match(r"^[^\s:]+:\d{1,5}$", node):
+                raise HTTPException(
+                    status_code=400,
+                    detail="DHT 节点格式应为 host:port，例如 1.2.3.4:6881")
+        values["bt_dht_nodes"] = nodes
+
+    store.put_many(values)
+    return get_settings()
+
+
+class MirrorTest(BaseModel):
+    prefix: str
+
+
+@router.post("/mirrors/test")
+def test_mirror(body: MirrorTest):
+    """测一个镜像前缀：能不能用、支不支持 Range、多久响应。"""
+    prefix = (body.prefix or "").strip()
+    if not prefix.startswith("http"):
+        raise HTTPException(status_code=400, detail="镜像地址必须是 http(s) 开头")
+    if not prefix.endswith("/"):
+        prefix += "/"
+
+    started = time.time()
+    try:
+        info = engine.probe(prefix + TEST_TARGET, timeout=10)
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:200], "prefix": prefix}
+
+    return {
+        "prefix": prefix,
+        "ok": bool(info.get("ok")),
+        "status": info.get("status"),
+        "range": info.get("range"),
+        "total": info.get("total"),
+        "elapsed_ms": int((time.time() - started) * 1000),
+        "error": info.get("error", ""),
+    }
