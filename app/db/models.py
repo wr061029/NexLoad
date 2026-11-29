@@ -167,7 +167,7 @@ class Session(Base):
     last_seen = Column(DateTime, server_default=_now())
     expires_at = Column(DateTime, nullable=True)
     ip = Column(String(64), nullable=False, default="")
-    user_agent = Column(Text, nullable=False, default="")
+    user_agent = Column(String(255), nullable=False, default="")
 
 
 class CloudAccount(Base):
@@ -192,4 +192,3 @@ class CloudAccount(Base):
     checked_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, server_default=_now())
     updated_at = Column(DateTime, server_default=_now(), onupdate=_now())
-    user_agent = Column(String(255), nullable=False, default="")

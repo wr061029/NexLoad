@@ -25,9 +25,9 @@ def upgrade() -> None:
         sa.Column('status', sa.String(length=32), nullable=False),
         sa.Column('checked_at', sa.DateTime(), nullable=True),
         sa.Column('created_at', sa.DateTime(), server_default=sa.text('(CURRENT_TIMESTAMP)'),
-                  nullable=False),
+                  nullable=True),
         sa.Column('updated_at', sa.DateTime(), server_default=sa.text('(CURRENT_TIMESTAMP)'),
-                  nullable=False),
+                  nullable=True),
         sa.PrimaryKeyConstraint('id'),
     )
     op.create_index(op.f('ix_cloud_accounts_provider'), 'cloud_accounts', ['provider'],
@@ -41,6 +41,12 @@ def upgrade() -> None:
                                       server_default=''))
         batch_op.create_index(batch_op.f('ix_tasks_cloud_account_id'),
                               ['cloud_account_id'], unique=False)
+
+    # 去掉 server_default：模型里只声明了 Python 侧默认值，
+    # 保留 server_default 会让"模型和迁移是否一致"的检查永远报差异。
+    with op.batch_alter_table('tasks', schema=None) as batch_op:
+        batch_op.alter_column('cloud_file_id', server_default=None)
+        batch_op.alter_column('cloud_path', server_default=None)
 
 
 def downgrade() -> None:
