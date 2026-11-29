@@ -13,6 +13,8 @@ dependencies = [
     "python-multipart>=0.0.9",
     "libtorrent>=2.0",
     "psutil>=5.9",
+    # SFTP 要用；FTP 是标准库 ftplib，不需要额外依赖
+    "paramiko>=3.4",
 ]
 
 [project.optional-dependencies]
@@ -20,6 +22,8 @@ dev = [
     "pytest>=8",
     "httpx>=0.27",
     "websocket-client>=1.7",
+    # 测试里起一个真的 FTP 服务器用
+    "pyftpdlib>=2.0",
 ]
 
 [build-system]

@@ -60,3 +60,9 @@ logs/
 .probe-*/
 .migtest/
 .upload-test.txt
+
+# 发布产物（重新打包生成）
+*.zip
+*.tar
+.tmp/
+

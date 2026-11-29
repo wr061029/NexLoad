@@ -1,0 +1,19 @@
+# 构建上下文里不要的东西。镜像里只留源码 + 前端产物 + docker 配置。
+.git
+.gitignore
+.tools
+venv
+web/node_modules
+web/src
+tests
+scripts
+data
+downloads
+logs
+*.zip
+*.tar
+.preview
+.tmp
+__pycache__
+**/__pycache__
+.pytest_cache

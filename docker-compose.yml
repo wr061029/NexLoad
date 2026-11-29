@@ -1,0 +1,37 @@
+# NexLoad 单容器部署。
+#
+#   docker compose up -d
+#
+# 两个挂载点：
+#   ./downloads  → /downloads  下载的文件落在这里（换成你自己的真实目录）
+#   ./data       → /data       数据库 + 上传的主题图片，务必持久化
+#
+# 端口只有一个：8653（容器内 nginx 对外，静态资源由 nginx 直接发，
+# /api 和 /ws 反代给内部的 uvicorn）。
+
+services:
+  nexload:
+    image: nexload:0.1.0
+    # 想自己构建就取消下面两行注释
+    # build:
+    #   context: .
+    #   dockerfile: docker/Dockerfile
+    container_name: nexload
+    restart: unless-stopped
+    ports:
+      - "8653:8653"
+    volumes:
+      # 宿主机真实下载目录：左边换成你自己的路径
+      - ./downloads:/downloads
+      # 数据库和主题图片
+      - ./data:/data
+    environment:
+      TZ: Asia/Shanghai
+      # 首次启动的登录密码；不设就随机生成并打在日志里
+      # NEXLOAD_PASSWORD: change-me
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8653/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 25s
+      retries: 3

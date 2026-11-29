@@ -214,12 +214,32 @@ npm run test      # 23 个组件测试，跑在 jsdom 里
 ## Docker 部署
 
 单容器，nginx 与 uvicorn 由 supervisord 管，tini 作 PID 1。
+对外只有一个端口 **8653**（容器内 nginx），静态资源和图片由 nginx 直接发，
+`/api` 和 `/ws` 反代给只监听 127.0.0.1:8388 的 uvicorn。
 
 ```powershell
-docker compose up -d --build
+# 用导出的镜像包（推荐，不用联网构建）
+docker load -i nexload-v0.1.tar
+
+docker run -d --name nexload `
+  -p 8653:8653 `
+  -v D:\Downloads:/downloads `
+  -v D:\NexLoad-data:/data `
+  nexload:0.1.0
 ```
 
-打开 <http://<本机IP>:8388>。
+或者用 compose：
+
+```powershell
+docker compose up -d
+```
+
+打开 <http://127.0.0.1:8653>。
+
+| 挂载 | 说明 |
+|---|---|
+| `/downloads` | **下载目录**，指向宿主机真实的下载文件夹，下载的文件落在这里 |
+| `/data` | 数据库 + 上传的主题图片，必须持久化 |
 
 首次启动会随机生成密码并打印在日志里：
 
@@ -231,34 +251,30 @@ docker compose logs nexload | Select-String "初始密码"
 
 ### 国内网络：换基础镜像
 
-Docker Hub 拉不动时，构建阶段会直接失败。两个办法：
-
-**A. 构建时覆盖（不改你的 Docker 配置，推荐）**
+Docker Hub 拉不动时，构建阶段会直接失败。给基础镜像换镜像站：
 
 ```powershell
-$env:NODE_IMAGE   = "docker.m.daocloud.io/library/node:20-alpine"
-$env:PYTHON_IMAGE = "docker.m.daocloud.io/library/python:3.12-slim-bookworm"
-$env:APT_MIRROR   = "mirrors.aliyun.com"
-docker compose up -d --build
+docker build -f docker/Dockerfile -t nexload:0.1.0 `
+  --build-arg BASE_IMAGE=docker.m.daocloud.io/library/python:3.12-slim `
+  --build-arg APT_MIRROR=mirrors.aliyun.com .
 ```
 
 实测可用：`docker.m.daocloud.io`、`docker.1ms.run`、`hub.rat.dev`。
 `docker.nju.edu.cn` 返回 403，不可用。
-
-**B. 给 Docker Desktop 配 registry mirror**，之后官方镜像名也能拉。
 
 ### 容器里发生了什么
 
 ```
 tini (PID 1)
 └── supervisord (root，要能写 /dev/stdout)
-    ├── nginx   root master → www-data worker，监听 8080
+    ├── nginx   root master → www-data worker，监听 8653
     └── uvicorn nexload 用户，只监听 127.0.0.1:8388
 ```
 
 | 角色 | 谁负责 |
 |---|---|
 | Vue 构建产物 | nginx 直接发（`/var/www/nexload`），带 30 天长缓存 |
+| `/uploads/*` | nginx 直接发（`alias /data/uploads/`），只认 png/jpg/webp，其余 `octet-stream` + `nosniff` |
 | `/api/*` | nginx 反代到 uvicorn |
 | `/ws` | nginx 反代并升级 WebSocket，超时 3600s（默认 60s 会掐断空闲连接） |
 | `/uploads/*` | nginx 直接读 `/data/uploads` 卷，只认 png/jpg/webp，其余按二进制下发 |
