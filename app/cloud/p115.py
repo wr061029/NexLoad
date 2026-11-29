@@ -205,7 +205,12 @@ def resolve(cred, file_id):
         "dl": 1,
     })
 
-    url = data.get("file_url") or ""
+    # 真实响应（实测）长这样：
+    #   {"state": true, "file_name": "...", "file_size": "21763",
+    #    "file_url_302": "https://dl.115cdn.net/files/dl302?t=..."}
+    # 字段名是 file_url_302，而且是一条 302 跳转地址 —— 下载引擎默认跟随
+    # 重定向，所以直接当直链用就行。file_url 是旧字段，留作兜底。
+    url = data.get("file_url_302") or data.get("file_url") or ""
     if not url:
         raise CloudError("115 没有返回下载地址：%s" % data)
 

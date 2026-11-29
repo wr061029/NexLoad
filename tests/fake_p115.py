@@ -33,6 +33,15 @@ class P115Handler(BaseHTTPRequestHandler):
         srv = self.server
         path, _, query = self.path.partition("?")
 
+        # 真实 115 给的是 302 跳转地址，这里也走一次跳转，
+        # 确保引擎（和测试）真的处理了重定向
+        if path == "/dl302":
+            self.send_response(302)
+            self.send_header("Location", "/dl/a.mkv")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+
         if path.startswith("/dl/"):
             return self._serve_file()
 
@@ -54,11 +63,13 @@ class P115Handler(BaseHTTPRequestHandler):
             if "pickcode=pick1" not in query:
                 return self._json({"state": False, "error": "文件不存在"})
             base = "http://127.0.0.1:%d" % srv.server_address[1]
+            # 字段名和真实响应一致：file_url_302，且是一条跳转地址
             return self._json({
                 "state": True,
-                "file_url": base + "/dl/a.mkv",
                 "file_name": "a.mkv",
-                "file_size": len(PAYLOAD),
+                "file_size": str(len(srv.payload)),
+                "pickcode": "pick1",
+                "file_url_302": base + "/dl302?pickcode=pick1",
             })
 
         return self._json({"state": False, "error": "未知接口 %s" % path})
