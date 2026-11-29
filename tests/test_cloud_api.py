@@ -109,13 +109,17 @@ def test_providers_catalog(client):
     items = client.get("/api/cloud/providers").json()["items"]
 
     ids = [i["provider"] for i in items]
-    assert ids == ["aliyun", "baidu"]
+    assert ids == ["aliyun", "baidu", "webdav"]
 
     aliyun_item = items[0]
     keys = [f["key"] for f in aliyun_item["fields"]]
     assert keys == ["client_id", "client_secret", "refresh_token"]
     # 前端要靠这个决定输入框是不是密码类型
     assert [f["secret"] for f in aliyun_item["fields"]] == [False, True, True]
+
+    # WebDAV 是推荐路线：只要地址和账号密码，不需要注册应用
+    webdav_item = items[2]
+    assert [f["key"] for f in webdav_item["fields"]] == ["base_url", "username", "password"]
 
 
 def test_providers_requires_login(client):
