@@ -55,6 +55,8 @@ export interface Settings {
   trust_proxy: boolean
   /** 空字符串表示不设背景 */
   theme_background: string
+  /** 配色方案 id，见 theme.ts 的 COLOR_THEMES */
+  theme_color: string
   /* ---- BT ---- */
   bt_port: number
   bt_dht: boolean

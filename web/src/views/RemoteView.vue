@@ -673,7 +673,7 @@ const selectedFile = ref('')
 }
 
 .remote-card:hover {
-  border-color: rgba(59, 140, 255, 0.45);
+  border-color: rgba(var(--primary-rgb), 0.45);
   transform: translateY(-1px);
 }
 
@@ -706,7 +706,7 @@ const selectedFile = ref('')
   place-items: center;
   border-radius: 50%;
   font-size: 20px;
-  background: rgba(59, 140, 255, 0.16);
+  background: rgba(var(--primary-rgb), 0.16);
   color: var(--primary);
 }
 
@@ -849,7 +849,7 @@ const selectedFile = ref('')
 }
 
 .drawer-toggle:hover {
-  background: rgba(59, 140, 255, 0.1);
+  background: rgba(var(--primary-rgb), 0.1);
   color: var(--text);
 }
 
@@ -872,9 +872,9 @@ const selectedFile = ref('')
 /* 抽屉：整行展开 */
 .remote-drawer {
   grid-column: 1 / -1;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--primary);
   border-radius: 14px;
-  background: var(--card);
+  background: var(--bg-panel);
   padding: 12px 16px 14px;
   animation: drawer-in 0.22s ease;
 }
@@ -920,7 +920,7 @@ button.crumb {
 }
 
 button.crumb:hover {
-  color: var(--accent);
+  color: var(--primary);
 }
 
 .drawer-body {

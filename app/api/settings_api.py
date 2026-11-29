@@ -18,7 +18,7 @@ EDITABLE = {
     "threads", "block_mb", "max_tasks_http", "max_tasks_bt", "retries",
     "max_tasks_cloud", "cloud_threads",
     "reserve_ratio", "download_dir", "trust_proxy",
-    "theme_background",
+    "theme_background", "theme_color",
     # BT
     "bt_port", "bt_dht", "bt_dht_nodes", "bt_upload_limit_kb",
     "bt_connections_limit", "bt_seed_after_finish",
@@ -46,6 +46,8 @@ VALID_MAIL_SECURITY = {"ssl", "starttls", "none"}
 # 背景图只接受本程序上传的图片地址。不校验的话，用户能把任何 URL
 # （包括外部站点、甚至是 /api/... 这种会被浏览器当资源请求的地址）
 # 塞进来，变成一个开放重定向/SSRF 的小口子。
+THEME_COLOR_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+
 THEME_BACKGROUND_RE = re.compile(r"^/uploads/[0-9a-f]{32}\.(png|jpg|webp)$")
 
 # 测速用一个稳定的公开文件，只读 1 个字节，几乎不耗流量
@@ -97,6 +99,14 @@ def update_settings(body: SettingsUpdate):
             raise HTTPException(status_code=400, detail="mirrors 必须是列表")
         values["mirrors"] = [m.strip().rstrip("/") + "/"
                              for m in mirrors if str(m).strip().startswith("http")]
+
+    if "theme_color" in values:
+        color = str(values["theme_color"] or "").strip() or "default"
+        # 配色表在前端（theme.ts 的 COLOR_THEMES），后端不重复维护名单，
+        # 但格式必须约束住，免得奇怪的东西被写进样式变量
+        if not THEME_COLOR_RE.match(color):
+            raise HTTPException(status_code=400, detail="配色 id 不合法")
+        values["theme_color"] = color
 
     if "theme_background" in values:
         background = str(values["theme_background"] or "").strip()

@@ -225,3 +225,26 @@ def test_websocket_requires_auth(client):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/ws") as ws:
             ws.receive_json()
+
+
+# ---------------------------------------------------------------- 配色
+
+
+def test_theme_color_default(client):
+    login(client)
+    data = client.get("/api/settings").json()
+    assert data["theme_color"] == "default"
+
+
+def test_theme_color_can_be_set(client):
+    login(client)
+    r = client.put("/api/settings", json={"values": {"theme_color": "sakura"}})
+    assert r.status_code == 200
+    assert r.json()["theme_color"] == "sakura"
+    assert client.get("/api/settings").json()["theme_color"] == "sakura"
+
+
+def test_theme_color_rejects_bad_id(client):
+    login(client)
+    r = client.put("/api/settings", json={"values": {"theme_color": "Not A Color!"}})
+    assert r.status_code == 400

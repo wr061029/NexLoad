@@ -36,6 +36,8 @@ DEFAULTS = {
     "trust_proxy": False,
     # 面板背景图：空字符串 = 不设。值必须是 /uploads/ 下已上传的图片地址。
     "theme_background": "",
+    # 配色方案 id，见前端 web/src/theme.ts 里的 COLOR_THEMES
+    "theme_color": "default",
     # ---- BT ----
     "bt_port": 6881,
     # DHT / PEX / LSD：公开种子靠它找 peer；私有种子 libtorrent 会自动忽略

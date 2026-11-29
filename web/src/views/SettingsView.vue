@@ -4,7 +4,7 @@ import { ElMessage } from 'element-plus'
 
 import { api, ApiError } from '../api'
 import settingsIcon from '../assets/settings-icon.png'
-import { setBackground } from '../theme'
+import { COLOR_THEMES, setBackground, setColor } from '../theme'
 import type { MirrorTestResult, Settings, ThemeImage } from '../types'
 
 const loading = ref(true)
@@ -75,6 +75,7 @@ async function save() {
       download_dir: form.value.download_dir,
       trust_proxy: form.value.trust_proxy,
       theme_background: form.value.theme_background,
+      theme_color: form.value.theme_color,
       bt_port: form.value.bt_port,
       bt_dht: form.value.bt_dht,
       bt_dht_nodes: form.value.bt_dht_nodes,
@@ -127,7 +128,30 @@ async function testMail() {
   }
 }
 
+async function pickColor(id: string) {
+  if (!form.value) return
+  if (form.value.theme_color === id) return
+
+  // 先应用，让用户马上看到效果；再保存
+  const previous = form.value.theme_color
+  form.value.theme_color = id
+  setColor(id)
+
+  try {
+    const saved = await api.putSettings({ theme_color: id })
+    form.value = saved
+    const picked = COLOR_THEMES.find((c) => c.id === id)
+    ElMessage.success(`已切换为${picked?.name || id}`)
+  } catch (e) {
+    // 保存失败就退回原来的配色，别让界面和数据库对不上
+    form.value.theme_color = previous
+    setColor(previous)
+    ElMessage.error(e instanceof ApiError ? e.message : '保存配色失败')
+  }
+}
+
 function addMirror() {
+
   const value = newMirror.value.trim()
   if (!value) return
   if (!value.startsWith('http')) {
@@ -664,6 +688,31 @@ async function changePassword() {
 
       <section class="setting-block">
         <h3>外观</h3>
+
+        <div class="setting-row">
+          <div class="setting-label">配色</div>
+          <div class="setting-control">
+            <div class="color-grid">
+              <button
+                v-for="item in COLOR_THEMES"
+                :key="item.id"
+                class="color-swatch"
+                :class="{ active: form.theme_color === item.id }"
+                :title="`${item.name} ${item.hex}`"
+                @click="pickColor(item.id)"
+              >
+                <span class="color-block" :style="{ background: item.hex }">
+                  <span v-if="item.id === 'default'" class="color-default">默认</span>
+                </span>
+                <span class="color-name">{{ item.name }}</span>
+                <span class="color-en">{{ item.en }}</span>
+              </button>
+            </div>
+            <div class="setting-hint">
+              只换配色，布局不动。点一下就生效并保存。
+            </div>
+          </div>
+        </div>
 
         <div class="setting-row">
           <div class="setting-label">面板背景图</div>

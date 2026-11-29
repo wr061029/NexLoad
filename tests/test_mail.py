@@ -349,3 +349,4 @@ def test_mail_test_endpoint(client, smtp_server):
     assert r.status_code == 200
     assert r.json()["ok"] is True
     assert len(smtp_server.messages) == 1
+

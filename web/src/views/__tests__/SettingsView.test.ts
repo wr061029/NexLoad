@@ -26,9 +26,14 @@ vi.mock('../../api', () => ({
 
 vi.mock('../../theme', () => ({
   setBackground: vi.fn(),
-  theme: { background: '', loaded: true },
+  setColor: vi.fn(),
+  theme: { background: '', color: 'default', loaded: true },
   loadTheme: vi.fn(),
   resetTheme: vi.fn(),
+  COLOR_THEMES: [
+    { id: 'default', name: '默认', en: 'Default', hex: '#3b8cff' },
+    { id: 'sakura', name: '樱粉', en: 'Sakura', hex: '#f5aebd' },
+  ],
 }))
 
 import { api } from '../../api'
@@ -57,6 +62,7 @@ const SETTINGS = {
   download_dir: 'C:/downloads',
   trust_proxy: false,
   theme_background: '',
+  theme_color: 'default',
   bt_port: 6881,
   bt_dht: true,
   bt_dht_nodes: '',
@@ -341,6 +347,35 @@ describe('SettingsView', () => {
     }
     // 旧的单一 max_tasks 不应该再出现，否则后端会当成未知字段
     expect(payload).not.toHaveProperty('max_tasks')
+  })
+
+
+  it('点配色块会立刻应用并保存', async () => {
+    mocked.putSettings.mockResolvedValue({ ...SETTINGS, theme_color: 'sakura' })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const swatches = wrapper.findAll('.color-swatch')
+    expect(swatches.length).toBeGreaterThan(1)
+
+    await swatches[1].trigger('click')
+    await flushPromises()
+
+    expect(mocked.putSettings).toHaveBeenCalledWith({ theme_color: 'sakura' })
+  })
+
+  it('保存失败时退回原来的配色', async () => {
+    mocked.putSettings.mockRejectedValue(new Error('boom'))
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.findAll('.color-swatch')[1].trigger('click')
+    await flushPromises()
+
+    // 失败后仍停留在默认配色
+    expect(wrapper.find('.color-swatch.active').text()).toContain('默认')
   })
 
   /* ------------------------------ 邮件提醒 ------------------------------ */
