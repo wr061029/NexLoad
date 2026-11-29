@@ -7,7 +7,7 @@ import json
 
 from sqlalchemy import func, select
 
-from app.db.models import Setting, Task, TaskEvent, TaskFile
+from app.db.models import CloudAccount, Setting, Task, TaskEvent, TaskFile
 from app.db.session import session_scope
 
 
@@ -16,7 +16,8 @@ from app.db.session import session_scope
 def create_task(source_url, fetch_url="", source_name="direct", name="",
                 save_dir="", priority=50, threads=8, insecure=False,
                 max_retries=3, status="queued", protocol="http",
-                magnet="", torrent_blob=None, info_hash=""):
+                magnet="", torrent_blob=None, info_hash="",
+                cloud_account_id=None, cloud_file_id="", cloud_path=""):
     with session_scope(write=True) as s:
         task = Task(
             source_url=source_url,
@@ -33,6 +34,9 @@ def create_task(source_url, fetch_url="", source_name="direct", name="",
             magnet=magnet,
             torrent_blob=torrent_blob,
             info_hash=info_hash,
+            cloud_account_id=cloud_account_id,
+            cloud_file_id=cloud_file_id,
+            cloud_path=cloud_path,
         )
         s.add(task)
         s.flush()
@@ -196,6 +200,10 @@ def to_dict(task, events=None):
         "peers": task.peers or 0,
         "seeds": task.seeds or 0,
         "uploaded": task.uploaded or 0,
+        # 网盘任务：界面上要显示"来自哪个网盘、哪个账号"
+        "cloud_account_id": task.cloud_account_id,
+        "cloud_file_id": task.cloud_file_id or "",
+        "cloud_path": task.cloud_path or "",
         "created_at": _iso(task.created_at),
         "updated_at": _iso(task.updated_at),
         "completed_at": _iso(task.completed_at),
@@ -239,3 +247,61 @@ def set_setting(key, value):
 def set_settings(mapping):
     for key, value in mapping.items():
         set_setting(key, value)
+
+
+# ------------------------------------------------------------------ 网盘账号
+
+def create_cloud_account(provider, name, credential):
+    """新增一个网盘账号。credential 是已经序列化好的 JSON 字符串。"""
+    with session_scope(write=True) as s:
+        account = CloudAccount(
+            provider=provider,
+            name=name or provider,
+            credential=credential,
+        )
+        s.add(account)
+        s.flush()
+        account_id = account.id
+    return account_id
+
+
+def get_cloud_account(account_id):
+    with session_scope() as s:
+        return s.get(CloudAccount, account_id)
+
+
+def list_cloud_accounts(provider=None):
+    with session_scope() as s:
+        stmt = select(CloudAccount).order_by(CloudAccount.id)
+        if provider:
+            stmt = stmt.where(CloudAccount.provider == provider)
+        return list(s.scalars(stmt))
+
+
+def update_cloud_account(account_id, **fields):
+    with session_scope(write=True) as s:
+        account = s.get(CloudAccount, account_id)
+        if account is None:
+            return False
+        for key, value in fields.items():
+            if hasattr(account, key):
+                setattr(account, key, value)
+        return True
+
+
+def delete_cloud_account(account_id):
+    with session_scope(write=True) as s:
+        account = s.get(CloudAccount, account_id)
+        if account is None:
+            return False
+        s.delete(account)
+        return True
+
+
+def tasks_of_cloud_account(account_id):
+    """这个账号下还有多少任务。删账号前要看一眼，别把任务变成孤儿。"""
+    with session_scope() as s:
+        rows = s.scalars(
+            select(Task).where(Task.cloud_account_id == account_id)
+        ).all()
+        return len(rows)

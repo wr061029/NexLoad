@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.api import auth as auth_api
+from app.api import cloud as cloud_api
 from app.api import deps
 from app.api import files as files_api
 from app.api import health as health_api
@@ -139,6 +140,7 @@ def create_app(start_scheduler=True):
     app.include_router(settings_api.router)
     app.include_router(overview_api.router)
     app.include_router(files_api.router)
+    app.include_router(cloud_api.router)
     app.include_router(theme_api.router)
     app.include_router(ws_api.router)
 

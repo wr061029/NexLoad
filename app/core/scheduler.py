@@ -39,9 +39,12 @@ class Scheduler:
         started = 0
         # 按协议分组算并发槽：BT 任务动辄跑几小时，和 HTTP 共用槽会把
         # 一个小文件任务饿死。
+        # 网盘单独一组：并发拉满是封号的高危动作，而且离线下载本来就慢，
+        # 稳比快重要。默认只给 2 个槽。
         groups = (
             ("pull", ("http", "https", "ftp", "sftp"), get_int("max_tasks_http", 2)),
             ("push", ("bt", "magnet"), get_int("max_tasks_bt", 2)),
+            ("cloud", ("aliyun", "baidu"), get_int("max_tasks_cloud", 2)),
         )
         for kind, protocols, cap in groups:
             free = max(1, cap) - int(counts.get(kind, 0))

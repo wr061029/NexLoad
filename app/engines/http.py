@@ -99,9 +99,14 @@ def _silence_insecure():
         pass
 
 
-def _get(url, rng=None, insecure=False, session=None, timeout=None):
+def _get(url, rng=None, insecure=False, session=None, timeout=None, headers=None):
+    merged = _headers(rng)
+    # 网盘直链对 UA/Referer 有硬要求，调用方传进来的头必须覆盖默认值
+    if headers:
+        merged.update(headers)
+
     kwargs = {
-        "headers": _headers(rng),
+        "headers": merged,
         "stream": True,
         "allow_redirects": True,
         "timeout": timeout or settings.read_timeout,
@@ -158,7 +163,7 @@ def _filename(resp):
 
 # ------------------------------------------------------------------ 探测
 
-def probe(url, timeout=None, insecure=False):
+def probe(url, timeout=None, insecure=False, headers=None):
     """探测一个 URL。永远返回 dict，不抛异常。
 
     返回:
@@ -181,7 +186,7 @@ def probe(url, timeout=None, insecure=False):
     started = time.perf_counter()
     try:
         resp = _get(url, "0-0", insecure=insecure,
-                    timeout=timeout or settings.probe_timeout)
+                    timeout=timeout or settings.probe_timeout, headers=headers)
     except Exception as exc:
         info["ms"] = int((time.perf_counter() - started) * 1000)
         info["error"] = _short(exc)
@@ -209,21 +214,28 @@ def probe(url, timeout=None, insecure=False):
     return info
 
 
-def pick_source(url, timeout=None, insecure=False, mirrors=None):
+def pick_source(url, timeout=None, insecure=False, mirrors=None, headers=None):
     """按健康状态排序逐个探测候选源，返回第一个能用的。
 
     返回 {"name", "url", "info"}
     全部失败抛 DownloadError。
+
+    headers 是给网盘直链用的：离开特定 UA/Referer 直接 403，
+    探测阶段就得带上，否则连"能不能下"都判断不了。
+    带 headers 时**不做镜像替换** —— 网盘直链是签名过的，换个域名就是废链。
     """
     host = (urlparse(url).hostname or "").lower()
 
-    cands = [c for c in source.candidates(url, mirrors)
-             if source.is_usable(c[0], host)]
-    cands.sort(key=lambda c: source.rank(c[0], host))
+    if headers:
+        cands = [("direct", url)]
+    else:
+        cands = [c for c in source.candidates(url, mirrors)
+                 if source.is_usable(c[0], host)]
+        cands.sort(key=lambda c: source.rank(c[0], host))
 
     errors = []
     for name, full in cands:
-        info = probe(full, timeout=timeout, insecure=insecure)
+        info = probe(full, timeout=timeout, insecure=insecure, headers=headers)
         if info["ok"]:
             source.mark_ok(name, host, info["ms"] or 0)
             return {"name": name, "url": full, "info": info}
@@ -449,14 +461,14 @@ def _meta_valid(path, info, name, blocks):
 # ------------------------------------------------------------------ 单流
 
 def _single(fetch_url, target, total, insecure, progress, cancel_event=None,
-            work_dir=None):
+            work_dir=None, headers=None):
     """服务器不支持 Range 时只能整条流下来。中断就得从头再来。"""
     work = work_dir or os.path.dirname(target)
     os.makedirs(work, exist_ok=True)
     part = os.path.join(work, "body.part")
     got = 0
     try:
-        resp = _get(fetch_url, None, insecure=insecure)
+        resp = _get(fetch_url, None, insecure=insecure, headers=headers)
     except Exception as exc:
         raise DownloadError("连接失败: %s" % _short(exc))
 
@@ -547,7 +559,7 @@ class LinkSource:
 
 
 def _fetch_block(session, link, part_path, start, end, insecure, retries,
-                 progress, cancel_event=None):
+                 progress, cancel_event=None, headers=None):
     """下一块。支持块内续传：文件里已经有的字节不再重下。
 
     为什么块内续传是必须的：块数被压到 64 之后，4.4GB 文件一块有 74MB，
@@ -569,7 +581,7 @@ def _fetch_block(session, link, part_path, start, end, insecure, retries,
 
             generation = link.generation()
             resp = _get(link.get(), "%d-%d" % (start + offset, end),
-                        insecure=insecure, session=session)
+                        insecure=insecure, session=session, headers=headers)
             try:
                 if resp.status_code in EXPIRED_STATUSES and link.can_refresh():
                     # 直链过期：换个新链接立刻重试，不算一次失败掉落
@@ -623,7 +635,7 @@ def _fetch_block(session, link, part_path, start, end, insecure, retries,
 
 
 def _run_blocks(link, parts, blocks, todo, threads, insecure,
-                progress, retries, cancel_event=None):
+                progress, retries, cancel_event=None, headers=None):
     """动态分配块：谁先空下来谁领下一块，避免某个慢块拖死一整条线程。
 
     任一块最终失败、或被取消，就立刻置停，其它线程不再领新块 ——
@@ -649,7 +661,7 @@ def _run_blocks(link, parts, blocks, todo, threads, insecure,
                 start, end = blocks[index]
                 try:
                     _fetch_block(session, link, parts[index], start, end,
-                                 insecure, retries, progress, cancel_event)
+                                 insecure, retries, progress, cancel_event, headers)
                 except Exception:
                     stop.set()
                     raise
@@ -696,7 +708,7 @@ def _merge(parts, target, total):
 
 def _segmented(fetch_url, target, total, threads, block_mb, name, info,
                resume, insecure, on_progress, retries, log, cancel_event=None,
-               work_dir=None, link=None):
+               work_dir=None, link=None, headers=None):
     block = plan_block_size(total, threads, block_mb)
     blocks = make_blocks(total, block)
 
@@ -731,7 +743,7 @@ def _segmented(fetch_url, target, total, threads, block_mb, name, info,
         source = link or LinkSource(fetch_url)
         try:
             _run_blocks(source, parts, blocks, todo, threads,
-                        insecure, progress, retries, cancel_event)
+                        insecure, progress, retries, cancel_event, headers)
         finally:
             progress.finish()
         if source.refreshes:
@@ -755,7 +767,8 @@ def _segmented(fetch_url, target, total, threads, block_mb, name, info,
 def download_file(url, dest_dir=None, threads=None, block_mb=None, resume=True,
                   force=False, insecure=False, on_progress=None, retries=None,
                   mirrors=None, log=None, cancel_event=None, on_source=None,
-                  on_target=None, cache_dir=None, refresh_url=None):
+                  on_target=None, cache_dir=None, refresh_url=None,
+                  headers=None):
     """下载一个 URL 到 dest_dir，返回结果 dict。
 
     refresh_url: 可选回调，返回一条新的直链。网盘（阿里云盘/115）的链接会
@@ -771,7 +784,7 @@ def download_file(url, dest_dir=None, threads=None, block_mb=None, resume=True,
     os.makedirs(dest_dir, exist_ok=True)
 
     _check_cancel(cancel_event)
-    picked = pick_source(url, insecure=insecure, mirrors=mirrors)
+    picked = pick_source(url, insecure=insecure, mirrors=mirrors, headers=headers)
     _check_cancel(cancel_event)
     name = picked["name"]
     fetch_url = picked["url"]
@@ -823,7 +836,7 @@ def download_file(url, dest_dir=None, threads=None, block_mb=None, resume=True,
     if can_split:
         _segmented(fetch_url, target, total, threads, block_mb, name, info,
                    resume, insecure, on_progress, retries, log, cancel_event,
-                   work_dir=work_dir, link=link)
+                   work_dir=work_dir, link=link, headers=headers)
     else:
         if not info["range"]:
             log("plan    单流（服务器不支持 Range）")
@@ -838,7 +851,7 @@ def download_file(url, dest_dir=None, threads=None, block_mb=None, resume=True,
                 # 别让用户以为是网络抖动。
                 log("plan    单流（直链模式下无法中途换链接，断线需重下）")
             _single(fetch_url, target, total, insecure, progress, cancel_event,
-                    work_dir=work_dir)
+                    work_dir=work_dir, headers=headers)
         finally:
             progress.finish()
 

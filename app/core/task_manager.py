@@ -55,9 +55,21 @@ class TaskManager:
             return len(self._threads) + len(self._bt_running)
 
     def running_counts(self):
-        """按引擎类型分别统计，调度器用它算各自的并发槽。"""
+        """按引擎类型分别统计，调度器用它算各自的并发槽。
+
+        网盘任务必须单独算：它和普通 HTTP 共用 "pull" 槽的话，
+        一个慢吞吞的网盘任务会占掉 HTTP 的位置，反之亦然。
+        """
         with self._lock:
-            return {"pull": len(self._threads), "push": len(self._bt_running)}
+            cloud = 0
+            pull = 0
+            for task_id in self._threads:
+                task = repo.get_task(task_id)
+                if task is not None and task.cloud_account_id:
+                    cloud += 1
+                else:
+                    pull += 1
+            return {"pull": pull, "push": len(self._bt_running), "cloud": cloud}
 
     def is_running(self, task_id):
         with self._lock:
@@ -437,20 +449,23 @@ class TaskManager:
             return
 
         try:
-            result = engine.download_file(
-                task.source_url,
-                dest_dir=task.save_dir or get_setting("download_dir"),
-                threads=task.threads,
-                block_mb=get_int("block_mb", 8),
-                retries=get_int("retries", 3),
-                insecure=bool(task.insecure),
-                mirrors=get_list("mirrors"),
-                on_progress=lambda done, total: self._on_progress(task_id, done, total),
-                on_source=lambda src: self._on_source(task_id, src),
-                on_target=lambda path: self._on_target(task_id, path),
-                log=lambda msg: repo.log_event(task_id, msg),
-                cancel_event=cancel_event,
-            )
+            if task.cloud_account_id:
+                result = self._download_cloud(task, cancel_event)
+            else:
+                result = engine.download_file(
+                    task.source_url,
+                    dest_dir=task.save_dir or get_setting("download_dir"),
+                    threads=task.threads,
+                    block_mb=get_int("block_mb", 8),
+                    retries=get_int("retries", 3),
+                    insecure=bool(task.insecure),
+                    mirrors=get_list("mirrors"),
+                    on_progress=lambda done, total: self._on_progress(task_id, done, total),
+                    on_source=lambda src: self._on_source(task_id, src),
+                    on_target=lambda path: self._on_target(task_id, path),
+                    log=lambda msg: repo.log_event(task_id, msg),
+                    cancel_event=cancel_event,
+                )
         except engine.DownloadCancelled:
             repo.log_event(task_id, "已中断，进度已保留（可续传）", "warn")
         except Exception as exc:
@@ -464,6 +479,58 @@ class TaskManager:
                 self._last_db_write.pop(task_id, None)
             if self._scheduler is not None:
                 self._scheduler.kick()
+
+    def _download_cloud(self, task, cancel_event):
+        """网盘任务：先把 file_id 解析成直链，再交给同一个下载引擎。
+
+        刻意不把直链写进数据库 —— 它几小时就失效，存下来只会让任务
+        在几小时后变成"永远失败"。库里存的是 file_id，每次下载前重新解析。
+        """
+        from app.cloud import get as get_provider
+        from app.cloud import load_credential
+        from app.cloud.base import CloudError
+
+        task_id = task.id
+        account = repo.get_cloud_account(task.cloud_account_id)
+        if account is None:
+            raise engine.DownloadError("网盘账号已被删除，无法解析直链")
+
+        module = get_provider(account.provider)
+        cred = load_credential(account.credential)
+
+        repo.log_event(task_id, "解析直链（%s）…" % module.LABEL)
+        try:
+            link = module.resolve(cred, task.cloud_file_id)
+        except CloudError as exc:
+            raise engine.DownloadError("网盘解析失败：%s" % exc)
+
+        def refresh():
+            """直链过期时由引擎回调。返回新直链，失败返回空串。"""
+            repo.log_event(task_id, "直链已过期，正在重新解析…", "warn")
+            try:
+                return module.resolve(cred, task.cloud_file_id).get("url", "")
+            except CloudError as exc:
+                repo.log_event(task_id, "重新解析失败：%s" % exc, "warn")
+                return ""
+
+        if link.get("size"):
+            repo.update_task(task_id, total_size=int(link["size"]))
+
+        return engine.download_file(
+            link["url"],
+            dest_dir=task.save_dir or get_setting("download_dir"),
+            threads=task.threads,
+            block_mb=get_int("block_mb", 8),
+            retries=get_int("retries", 3),
+            # 网盘直链对 UA/Referer 有硬要求，少了就 403
+            headers=link.get("headers"),
+            refresh_url=refresh if task.cloud_file_id else None,
+            on_progress=lambda done, total: self._on_progress(task_id, done, total),
+            # 不传 on_source：那会把直链写进 fetch_url，而直链几小时就失效了
+            on_target=lambda path: self._on_target(task_id, path),
+            log=lambda msg: repo.log_event(task_id, msg),
+            cancel_event=cancel_event,
+        )
 
     # ---------------------------------------------------------------- 回调
 
