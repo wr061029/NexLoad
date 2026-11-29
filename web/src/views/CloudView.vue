@@ -103,7 +103,10 @@ async function loadFiles() {
 }
 
 function enter(folder: CloudFile) {
-  pathStack.value = [...pathStack.value, { id: folder.file_id, name: folder.name }]
+  // 进目录用 nav_id（百度是绝对路径、115 是 cid），
+  // file_id 是给下载用的（百度是 fs_id、115 是 pickcode），不能混
+  const target = folder.nav_id || folder.file_id
+  pathStack.value = [...pathStack.value, { id: target, name: folder.name }]
   loadFiles()
 }
 

@@ -186,6 +186,8 @@ export interface CloudAccount {
 
 export interface CloudFile {
   file_id: string
+  /** 进目录时用它（百度的 fs_id 和路径不是一回事，混用会进不去） */
+  nav_id?: string
   name: string
   is_dir: boolean
   size: number

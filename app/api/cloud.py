@@ -200,20 +200,31 @@ def delete_account(account_id: int):
 
 @router.get("/accounts/{account_id}/files")
 def list_files(account_id: int, path: str = Query("root"), marker: str = Query("")):
-    """列目录。path 的语义各网盘不同（115 是 pickcode/cid，百度是绝对路径）。"""
+    """列目录。path 的语义各网盘不同（115 是 cid，百度是绝对路径）。
+
+    根目录统一用 "root" / 空值表示，由各适配器换成自己的写法：
+    百度是 "/"，115 是 "0"。
+
+    这里踩过坑：前端传 "root" 直接透给百度，百度不认识，返回 200 但列表为空
+    —— 界面上就是"账号绑好了但看不到网盘"，而且没有任何报错。
+    """
     account = _load_account(account_id)
     module = get_provider(account.provider)
+
+    parent = (path or "").strip()
+    if parent in ("", "root", "/"):
+        parent = None          # 交给适配器用自己的根
 
     try:
         items, next_marker = cloud_call(
             account,
-            lambda cred: module.list_files(cred, path or "root", marker=marker))
+            lambda cred: module.list_files(cred, parent, marker=marker))
     except CloudError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
     return {
         "provider": account.provider,
-        "path": path,
+        "path": path or "root",
         "items": items,
         "next_marker": next_marker,
     }

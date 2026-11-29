@@ -201,6 +201,8 @@ def list_files(cred, parent_id="0", limit=100, marker=""):
         items.append({
             # 文件用 pickcode（下载要用它），目录用 cid
             "file_id": str(raw.get("pc") or raw.get("cid") or ""),
+            # 进目录要的也是 cid（对 115 来说两者一样，但字段语义分开写更清楚）
+            "nav_id": str(raw.get("cid") or ""),
             "name": name,
             "is_dir": bool(is_dir),
             "size": int(size) if str(size or "").isdigit() else 0,

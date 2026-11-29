@@ -1,4 +1,4 @@
-﻿"""网盘适配器的测试（115 + 百度）。
+"""网盘适配器的测试（115 + 百度）。
 
 全部打本地假服务器：不联网、不需要真账号，但走的是真实请求路径。
 """
@@ -276,3 +276,39 @@ def test_115_size_limit_message(fake115, monkeypatch):
     assert "客户端" in text
     # 不该把原始字段名漏给用户
     assert "msg_code" not in text
+
+
+def test_baidu_resolve_requires_cookie(fake115, monkeypatch):
+    """百度直链必须带网页 Cookie，没有就明确告诉用户去补。"""
+    from app.cloud import baidu as b
+    from app.cloud.base import CloudError
+
+    def fake_get(cred, path, params, _retried=False):
+        if path.endswith("/xpan/nas"):
+            return {"errno": 0, "baidu_name": "t"}
+        if path.endswith("/xpan/multimedia"):
+            return {"list": [{"dlink": "https://d.pcs.baidu.com/file/x", "size": 10}]}
+        return {"errno": 0}
+
+    monkeypatch.setattr(b, "_get", fake_get)
+
+    with pytest.raises(CloudError) as exc:
+        b.resolve({"app_key": "k", "secret_key": "s", "refresh_token": "r"}, "123")
+    assert "Cookie" in str(exc.value)
+
+
+def test_baidu_resolve_with_cookie(fake115, monkeypatch):
+    """有 Cookie 时，UA 和 Cookie 都要带上。"""
+    from app.cloud import baidu as b
+
+    def fake_get(cred, path, params, _retried=False):
+        if path.endswith("/xpan/multimedia"):
+            return {"list": [{"dlink": "https://d.pcs.baidu.com/file/x", "size": 10}]}
+        return {"errno": 0, "baidu_name": "t"}
+
+    monkeypatch.setattr(b, "_get", fake_get)
+
+    info = b.resolve({"app_key": "k", "secret_key": "s", "refresh_token": "r",
+                      "cookie": "BDUSS=abc; STOKEN=def"}, "123")
+    assert info["headers"]["User-Agent"] == "pan.baidu.com"
+    assert "BDUSS=abc" in info["headers"]["Cookie"]

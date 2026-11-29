@@ -55,14 +55,27 @@ CREDENTIAL_FIELDS = [
         "required": True,
         "secret": True,
     },
+    {
+        "key": "cookie",
+        "label": "网页 Cookie",
+        "placeholder": "下载才需要：登录 pan.baidu.com 后从开发者工具复制整段 Cookie",
+        "required": False,
+        "secret": True,
+    },
 ]
 
 _tokens = TokenCache()
 
 
 def _cache_key(cred):
-    raw = (cred.get("app_key", "") + "|" + cred.get("refresh_token", "")).encode()
-    return hashlib.sha256(raw).hexdigest()[:16]
+    """缓存键只用 app_key，**不要**带上 refresh_token。
+
+    百度每次换 token 都会返回一个新的 refresh_token，如果把令牌也算进键，
+    键每换一次就变一次，缓存永远命不中 —— 于是每个请求都去换一次 token，
+    很快就触发百度的风控（实测报 "Trigger security policy"）。
+    同一个应用下的令牌本来就该复用。
+    """
+    return hashlib.sha256(str(cred.get("app_key", "")).encode()).hexdigest()[:16]
 
 
 def _require(cred):
@@ -131,12 +144,27 @@ def exchange_code(app_key, secret_key, code, redirect_uri="oob"):
 
 
 def access_token(cred, force=False):
+    """取 access_token。
+
+    优先用凭据里存着的那个（百度给的有效期是 30 天），其次用进程内缓存，
+    最后才去换。**尽量少换**：换一次就消耗一个一次性 refresh_token，
+    换太频繁会触发百度风控（实测 "Trigger security policy"）。
+    """
     _require(cred)
-    key = _cache_key(cred)
+
     if not force:
+        stored = str(cred.get("access_token") or "")
+        expires_at = int(cred.get("access_expires_at") or 0)
+        # 留 10 分钟余量，避免卡在过期边缘
+        if stored and expires_at > time.time() + 600:
+            return stored
+
+        key = _cache_key(cred)
         cached = _tokens.get(key)
         if cached:
             return cached
+    else:
+        key = _cache_key(cred)
 
     params = {
         "grant_type": "refresh_token",
@@ -154,13 +182,22 @@ def access_token(cred, force=False):
             raise CloudError(
                 "百度的 refresh_token 已经用过了（它是一次性的）。"
                 "请到「网盘下载」页重新走一次授权，换一个新的 refresh_token。")
+        if "security policy" in text.lower() or "风控" in text:
+            raise CloudError(
+                "百度触发了风控，暂时拒绝了请求（通常是换 token 太频繁）。"
+                "等 10~30 分钟再试；这次修复后正常使用不会反复触发。")
         raise
 
     token = payload.get("access_token")
     if not token:
         raise CloudError("百度网盘没有返回 access_token：%s" % payload)
 
-    _tokens.put(key, token, payload.get("expires_in", 2592000))
+    expires_in = int(payload.get("expires_in") or 2592000)
+    _tokens.put(key, token, expires_in)
+
+    # 把 access_token 一起存进凭据：重启后直接用，不用再换一次
+    cred["access_token"] = token
+    cred["access_expires_at"] = int(time.time()) + expires_in
 
     # 百度每次换 token 都会给一个新的 refresh_token，旧的立刻作废。
     # 这里必须把新的写回 cred，调用方再负责落库（见 app/cloud/__init__.call_with）。
@@ -209,7 +246,11 @@ def list_files(cred, parent_id="/", limit=100, marker=""):
     items = []
     for raw in payload.get("list") or []:
         items.append({
+            # 下载要用 fs_id（filemetas 接口只认它）
             "file_id": str(raw.get("fs_id", "")),
+            # 但列目录要的是**绝对路径**，两者不能混用。
+            # 前端进文件夹时用 nav_id，下载/建任务时用 file_id。
+            "nav_id": raw.get("path", ""),
             "name": raw.get("server_filename", ""),
             "is_dir": int(raw.get("isdir") or 0) == 1,
             "size": int(raw.get("size") or 0),
@@ -242,10 +283,20 @@ def resolve(cred, file_id):
     if dlink.startswith("http://"):
         dlink = "https://" + dlink[len("http://"):]
 
+    # 直链还要过一层身份校验：只带 UA 会返回
+    # {"error_code":31045,"error_msg":"user not exists"}。
+    # 百度要求同时带网页登录态的 Cookie，OAuth 的 access_token 不顶用。
+    raw_cookie = str(cred.get("cookie") or "").strip()
+    if not raw_cookie:
+        raise CloudError(
+            "百度下载直链必须带网页 Cookie（只带 access_token 会报 user not exists）。"
+            "请到「网盘下载」页给这个账号补上「网页 Cookie」——"
+            "登录 pan.baidu.com 后从开发者工具复制整段 Cookie。")
+
     return {
         "url": dlink,
-        # 少了这个 UA 百度会直接 403 —— 这是最常见的踩坑点
-        "headers": {"User-Agent": "pan.baidu.com"},
+        # UA 和 Cookie 缺一个都下不了
+        "headers": {"User-Agent": "pan.baidu.com", "Cookie": raw_cookie},
         "filename": "",
         "size": int(info.get("size") or 0),
         "expires_at": int(time.time()) + 21600,
