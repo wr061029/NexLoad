@@ -69,6 +69,8 @@ async function save() {
       block_mb: form.value.block_mb,
       max_tasks_http: form.value.max_tasks_http,
       max_tasks_bt: form.value.max_tasks_bt,
+      max_tasks_cloud: form.value.max_tasks_cloud,
+      cloud_threads: form.value.cloud_threads,
       retries: form.value.retries,
       download_dir: form.value.download_dir,
       trust_proxy: form.value.trust_proxy,
@@ -381,10 +383,24 @@ async function changePassword() {
               <span>
                 BT：<el-input-number v-model="form.max_tasks_bt" :min="1" :max="16" />
               </span>
+              <span>
+                网盘：<el-input-number v-model="form.max_tasks_cloud" :min="1" :max="8" />
+              </span>
             </div>
             <div class="setting-hint">
-              两边分开算。BT 任务动辄跑几小时，和 HTTP 共用槽会把小任务饿死。
+              三边分开算。BT 任务动辄跑几小时，和 HTTP 共用槽会把小任务饿死；
+              网盘并发拉满是风控高危动作，默认给 2 个槽。
               超出的任务排队；暂停的任务立刻释放槽位。
+            </div>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-label">网盘任务线程数</div>
+          <div class="setting-control">
+            <el-input-number v-model="form.cloud_threads" :min="1" :max="4" />
+            <div class="setting-hint">
+              上限 4。网盘直链多连接容易被判定异常，默认 2 就够。
             </div>
           </div>
         </div>

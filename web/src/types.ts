@@ -47,6 +47,8 @@ export interface Settings {
   block_mb: number
   max_tasks_http: number
   max_tasks_bt: number
+  max_tasks_cloud: number
+  cloud_threads: number
   retries: number
   reserve_ratio: number
   download_dir: string

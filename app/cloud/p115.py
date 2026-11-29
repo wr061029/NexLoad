@@ -33,14 +33,16 @@ CREDENTIAL_FIELDS = [
     {
         "key": "cookie",
         "label": "Cookie",
-        "placeholder": "登录 115 网页版后，从开发者工具复制整段 Cookie（含 UID/CID/SEID/KID）",
+        "placeholder": ("整段 Cookie：F12 → Network → 刷新 → 点 115.com 请求 "
+                        "→ Request Headers → 复制 Cookie 那一行"),
         "required": True,
         "secret": True,
     },
 ]
 
-NOTES = ("登录 https://115.com 后按 F12 打开开发者工具，在任一请求的 "
-         "Request Headers 里复制整段 Cookie 贴进来。")
+NOTES = ("不是复制单个字段，要整段 Cookie（含 UID/CID/SEID/KID 四个）。"
+         "在 Network 面板的 Request Headers 里右键 Cookie 行选 Copy value，"
+         "带不带 'Cookie:' 前缀都可以。")
 
 # 这几个字段缺一个都调不通，提前检查比等 401 友好
 REQUIRED_COOKIE_KEYS = ("UID", "CID", "SEID", "KID")
@@ -49,11 +51,34 @@ REQUIRED_COOKIE_KEYS = ("UID", "CID", "SEID", "KID")
 _LOGIN_HINTS = ("登录", "验证", "token", "401", "405")
 
 
-def _cookie_dict(raw):
-    """把 "UID=x; CID=y; ..." 解析成字典。"""
+def _normalize_cookie(raw):
+    """把用户粘进来的东西整理成标准 Cookie 串。
+
+    浏览器里复制出来的形态很杂，这里都兜住：
+    - 带着 "Cookie:" 前缀（从 Request Headers 整行复制）
+    - 换行分隔（多行复制）
+    - 前后多余空格、结尾分号
+    """
     text = (raw or "").strip()
     if not text:
         raise CloudError("缺少 Cookie")
+
+    # 去掉 "Cookie:" 前缀（大小写都认）
+    if text.lower().startswith("cookie:"):
+        text = text[len("cookie:"):]
+
+    # 换行 / 制表符统一变成分号分隔
+    text = text.replace("\r", ";").replace("\n", ";").replace("\t", ";")
+
+    # 去掉多余空白和空项
+    chunks = [chunk.strip() for chunk in text.split(";")]
+    chunks = [chunk for chunk in chunks if chunk]
+    return "; ".join(chunks)
+
+
+def _cookie_dict(raw):
+    """把 "UID=x; CID=y; ..." 解析成字典。"""
+    text = _normalize_cookie(raw)
 
     pairs = {}
     for chunk in text.split(";"):
@@ -65,9 +90,7 @@ def _cookie_dict(raw):
 
 
 def _headers(cred):
-    cookie = cred.get("cookie") or ""
-    if not cookie:
-        raise CloudError("缺少 Cookie")
+    cookie = _normalize_cookie(cred.get("cookie"))
     return {
         "Cookie": cookie,
         # 少了 Referer 115 会直接拒绝

@@ -24,6 +24,10 @@ DEFAULTS = {
     # 并发槽按协议分开：BT 任务动辄跑几小时，和 HTTP 共用槽会把小任务饿死
     "max_tasks_http": 2,
     "max_tasks_bt": 2,
+    # 网盘单独一组：并发拉满是风控/封号的高危动作（115 尤其严），
+    # 而且离线下载本来就慢，稳比快重要
+    "max_tasks_cloud": 2,
+    "cloud_threads": 2,
     "retries": 3,
     "reserve_ratio": 0.1,
     "download_dir": cfg.download_dir,

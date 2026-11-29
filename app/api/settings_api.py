@@ -15,6 +15,7 @@ router = APIRouter(prefix="/api/settings", tags=["settings"])
 EDITABLE = {
     "access_mode", "access_cidrs", "mirrors",
     "threads", "block_mb", "max_tasks_http", "max_tasks_bt", "retries",
+    "max_tasks_cloud", "cloud_threads",
     "reserve_ratio", "download_dir", "trust_proxy",
     "theme_background",
     # BT
@@ -25,6 +26,7 @@ EDITABLE = {
 
 INT_KEYS = (
     "threads", "block_mb", "max_tasks_http", "max_tasks_bt", "retries",
+    "max_tasks_cloud", "cloud_threads",
     "bt_port", "bt_upload_limit_kb", "bt_connections_limit",
     "bt_metadata_timeout",
 )

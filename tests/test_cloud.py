@@ -99,6 +99,25 @@ def test_115_parse_cookie_masks_secrets():
     assert parsed["KID"] == "******"
 
 
+def test_115_cookie_tolerates_browser_copy_paste():
+    """从浏览器复制出来的各种脏格式都要能吃下。
+
+    真实情况：用户从 Request Headers 整行复制，会带上 "Cookie:" 前缀；
+    多行复制会带换行；结尾常多一个分号。
+    """
+    messy = "Cookie: UID=u1;\n CID=c1;\r\n SEID=s1;\tKID=k1; \n"
+    pairs = p115._cookie_dict(messy)
+
+    assert pairs["UID"] == "u1"
+    assert pairs["CID"] == "c1"
+    assert pairs["SEID"] == "s1"
+    assert pairs["KID"] == "k1"
+
+    # 整理成标准串后可以直接放进请求头
+    normalized = p115._normalize_cookie(messy)
+    assert normalized == "UID=u1; CID=c1; SEID=s1; KID=k1"
+
+
 # ---------------------------------------------------------------- 百度（只测本地逻辑）
 
 class _TokenHandler(BaseHTTPRequestHandler):
