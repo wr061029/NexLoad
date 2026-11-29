@@ -15,6 +15,7 @@
 import hashlib
 import re
 import time
+from urllib.parse import urlencode
 
 from app.cloud.base import (
     CloudError,
@@ -67,6 +68,63 @@ def _require(cred):
     if missing:
         raise CloudError("缺少必填项：%s（百度网盘需要开放平台应用凭据）"
                          % "、".join(missing))
+
+
+# ------------------------------------------------------------------ OAuth 取 token
+#
+# 百度支持好几种授权模式，其中**授权码模式 + redirect_uri=oob** 最适合自建：
+# 用户在浏览器里授权后，百度直接把 code 显示在页面上，复制回来就行 ——
+# 不需要公网 IP、不需要回调服务器。设备码模式也好，但多一层轮询。
+
+AUTHORIZE_URL = "https://openapi.baidu.com/oauth/2.0/authorize"
+DEFAULT_SCOPE = "basic,netdisk"
+
+
+def build_authorize_url(app_key, redirect_uri="oob", scope=DEFAULT_SCOPE):
+    """生成授权链接。用户打开它完成授权后，页面上会显示一串 code。"""
+    if not app_key:
+        raise CloudError("缺少 AppKey")
+
+    params = urlencode({
+        "response_type": "code",
+        "client_id": app_key,
+        "redirect_uri": redirect_uri,
+        "scope": scope,
+        "display": "page",
+    })
+    return AUTHORIZE_URL + "?" + params
+
+
+def exchange_code(app_key, secret_key, code, redirect_uri="oob"):
+    """用授权码换 refresh_token。
+
+    这一步只在绑定时做一次；之后所有接口都用 refresh_token 换 access_token。
+    """
+    if not app_key or not secret_key:
+        raise CloudError("缺少 AppKey / SecretKey")
+    code = (code or "").strip()
+    if not code:
+        raise CloudError("缺少授权码（授权页面上显示的那串）")
+
+    params = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "client_id": app_key,
+        "client_secret": secret_key,
+        "redirect_uri": redirect_uri,
+    }
+    payload = http_json("GET", TOKEN_URL, params=params)
+
+    refresh_token = payload.get("refresh_token")
+    if not refresh_token:
+        raise CloudError("百度没有返回 refresh_token：%s" % payload)
+
+    return {
+        "refresh_token": refresh_token,
+        "access_token": payload.get("access_token", ""),
+        "expires_in": int(payload.get("expires_in") or 0),
+        "scope": payload.get("scope", ""),
+    }
 
 
 def access_token(cred, force=False):

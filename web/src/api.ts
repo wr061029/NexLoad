@@ -195,6 +195,23 @@ export const api = {
       `/api/cloud/accounts/${accountId}/files?path=${encodeURIComponent(path)}`,
     ),
 
+  /** 百度：生成授权链接（oob 模式，不需要公网回调地址） */
+  baiduAuthorize: (appKey: string) =>
+    request<{ url: string }>('/api/cloud/baidu/authorize', {
+      method: 'POST',
+      body: JSON.stringify({ app_key: appKey }),
+    }),
+
+  /** 百度：用授权码换 refresh_token */
+  baiduExchange: (appKey: string, secretKey: string, code: string) =>
+    request<{ refresh_token: string; access_token: string; expires_in: number }>(
+      '/api/cloud/baidu/exchange',
+      {
+        method: 'POST',
+        body: JSON.stringify({ app_key: appKey, secret_key: secretKey, code }),
+      },
+    ),
+
   createCloudTask: (payload: {
     account_id: number
     file_id: string

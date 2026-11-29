@@ -1863,6 +1863,34 @@ html.dark {
   line-height: 1.6;
 }
 
+/* 百度授权码换 token 的小面板 */
+.oauth-box {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+}
+
+.oauth-title {
+  font-size: 13px;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.oauth-steps {
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.7;
+  margin-bottom: 8px;
+}
+
+.oauth-code {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 /* 面包屑 */
 .crumbs {
   display: flex;

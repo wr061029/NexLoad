@@ -158,6 +158,59 @@ function statusText(account: CloudAccount): string {
   if (!account.status) return '未校验'
   return account.status === 'ok' ? '正常' : '异常：' + account.status
 }
+
+/* ---------------- 百度：授权码换 refresh_token ----------------
+ *
+ * 百度开放平台要求用 AppKey/SecretKey 换 refresh_token，但完整 OAuth 需要
+ * 浏览器跳转。用 redirect_uri=oob 时百度会把 code 直接显示在页面上，
+ * 复制回来就行 —— 自建服务不该为了这一步去开公网回调。
+ */
+
+const oauth = reactive({
+  visible: false,
+  code: '',
+  busy: false,
+})
+
+async function openBaiduAuthorize() {
+  const appKey = form.values.app_key || ''
+  if (!appKey || !form.values.secret_key) {
+    ElMessage.warning('先把 AppKey 和 SecretKey 填上')
+    return
+  }
+
+  try {
+    const { url } = await api.baiduAuthorize(appKey)
+    window.open(url, '_blank', 'noopener')
+    oauth.visible = true
+    oauth.code = ''
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '生成授权链接失败')
+  }
+}
+
+async function exchangeBaiduCode() {
+  if (!oauth.code.trim()) {
+    ElMessage.warning('把授权页上显示的 code 粘进来')
+    return
+  }
+
+  oauth.busy = true
+  try {
+    const result = await api.baiduExchange(
+      form.values.app_key || '',
+      form.values.secret_key || '',
+      oauth.code.trim(),
+    )
+    form.values.refresh_token = result.refresh_token
+    oauth.visible = false
+    ElMessage.success('拿到 refresh_token 了，现在点「校验并绑定」')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '换取失败')
+  } finally {
+    oauth.busy = false
+  }
+}
 </script>
 
 <template>
@@ -299,6 +352,36 @@ function statusText(account: CloudAccount): string {
               :show-password="field.secret"
               :placeholder="field.placeholder"
             />
+          </el-form-item>
+
+          <!-- 百度：refresh_token 不是随手能拿到的，这里给个一步到位的入口 -->
+          <el-form-item v-if="form.provider === 'baidu'" label=" " >
+            <div class="oauth-box">
+              <div class="oauth-title">还没有 refresh_token？</div>
+              <div class="oauth-steps">
+                1. 先填好上面的 AppKey / SecretKey
+                <br />
+                2. 点下面按钮打开百度授权页，同意后用页面显示的 code 换 token
+              </div>
+              <el-button size="small" type="primary" @click="openBaiduAuthorize">
+                打开百度授权页
+              </el-button>
+
+              <div v-if="oauth.visible" class="oauth-code">
+                <el-input
+                  v-model="oauth.code"
+                  placeholder="把授权页上显示的 code 粘到这里"
+                />
+                <el-button
+                  size="small"
+                  type="success"
+                  :loading="oauth.busy"
+                  @click="exchangeBaiduCode"
+                >
+                  换取 refresh_token
+                </el-button>
+              </div>
+            </div>
           </el-form-item>
         </el-form>
       </template>

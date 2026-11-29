@@ -40,6 +40,16 @@ class CloudTaskIn(BaseModel):
     threads: int | None = None
 
 
+class AuthorizeIn(BaseModel):
+    app_key: str
+
+
+class ExchangeIn(BaseModel):
+    app_key: str
+    secret_key: str
+    code: str
+
+
 def _mask(module, credential):
     """把凭据里标注为 secret 的字段打码后再给前端。"""
     data = load_credential(credential)
@@ -86,6 +96,32 @@ def _load_account(account_id):
 def list_providers():
     """给前端渲染"选哪家网盘"的卡片和绑定表单。"""
     return {"items": provider_catalog()}
+
+
+@router.post("/baidu/authorize")
+def baidu_authorize(body: AuthorizeIn):
+    """生成百度授权链接。
+
+    用 redirect_uri=oob：用户授权后百度会把 code 直接显示在页面上，
+    复制回来就行，不需要公网回调地址 —— 自建服务最省事的做法。
+    """
+    from app.cloud import baidu as baidu_adapter
+
+    try:
+        return {"url": baidu_adapter.build_authorize_url(body.app_key)}
+    except CloudError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/baidu/exchange")
+def baidu_exchange(body: ExchangeIn):
+    """用授权码换 refresh_token，省得用户自己去拼 HTTP 请求。"""
+    from app.cloud import baidu as baidu_adapter
+
+    try:
+        return baidu_adapter.exchange_code(body.app_key, body.secret_key, body.code)
+    except CloudError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/accounts")
