@@ -82,17 +82,24 @@ def _cache_dir():
     return _root() / CACHE_DIRNAME
 
 
+# 正在生成的临时压缩包放在这里。清理缓存时必须绕开它，
+# 否则会把用户正在下载的 ZIP 删掉，传输直接中断。
+ARCHIVE_DIRNAME = "archive"
+
+
 def _cache_stats():
-    """缓存目录占用（分片 + 续传元数据）。"""
+    """缓存目录占用（分片 + 续传元数据），不含正在生成的临时 ZIP。"""
     cache = _cache_dir()
     if not cache.is_dir():
         return {"size": 0, "files": 0}
     size = 0
     files = 0
-    for root, _dirs, names in os.walk(cache):
+    for current, dirs, names in os.walk(cache):
+        # 跳过归档临时目录：那是"正在传输"的数据，不是可清理的缓存
+        dirs[:] = [d for d in dirs if d != ARCHIVE_DIRNAME]
         for name in names:
             try:
-                size += os.path.getsize(os.path.join(root, name))
+                size += os.path.getsize(os.path.join(current, name))
             except OSError:
                 continue
             files += 1
@@ -174,29 +181,93 @@ def remove_file(path: str = Query(...), recursive: bool = Query(False)):
 
 
 @router.post("/cache/clean")
-def clean_cache():
-    """清空下载缓存（分片 + 续传元数据）。
+def clean_cache(force: bool = Query(False)):
+    """清理分片缓存（分片 + 续传元数据）。
 
-    只在没有任务正在跑的时候允许 —— 否则会把别人正在用的分片删掉，
-    那个任务下次续传时数据就是坏的。
+    之前的实现有两个坑，都是真出过问题的：
+    1. 把整个 .cache 删掉，连 `.cache/archive/` 里正在传输的临时 ZIP 一起删了
+       —— 用户正在下载的压缩包会当场中断。
+    2. 只挡住了"运行中"的任务，暂停中的任务分片被静默删掉，续传进度直接丢失。
+
+    现在的语义：**只清理没有任务引用的缓存**。
+    还有任务（运行中、暂停、失败待重试）指向哪些工作目录，就保留哪些；
+    其余（对应任务已被删除/取消后的残留）才清掉。
+    `force=true` 才整锅端，但仍然绕开 archive。
     """
     from app.db import repository as repo
-
-    running = [
-        t for t in repo.list_tasks()
-        if t.status in ("downloading", "verifying", "seeding")
-    ]
-    if running:
-        raise HTTPException(
-            status_code=409,
-            detail="有 %d 个任务正在运行，先暂停或取消它们再清理缓存" % len(running))
+    from app.engines.http import work_dir_for
 
     cache = _cache_dir()
-    before = _cache_stats()
-    if cache.is_dir():
-        shutil.rmtree(cache, ignore_errors=True)
+    if not cache.is_dir():
+        return {"ok": True, "removed": {"size": 0, "files": 0}, "kept": 0, "forced": force}
 
-    return {"ok": True, "removed": before}
+    # 哪些工作目录还有任务在用：按 save_path 的文件名反推出目录名
+    keep = set()
+    if not force:
+        for task in repo.list_tasks():
+            if task.status in ("completed", "cancelled"):
+                continue
+            if not task.save_path:
+                continue
+            keep.add(Path(work_dir_for(str(cache), os.path.basename(task.save_path))).name)
+
+    removed_size = 0
+    removed_files = 0
+    kept_dirs = 0
+
+    for entry in list(cache.iterdir()):
+        # 归档临时目录永远不动：里面是正在发给浏览器的 ZIP
+        if entry.name == ARCHIVE_DIRNAME:
+            continue
+        if entry.is_dir():
+            if entry.name in keep:
+                kept_dirs += 1
+                continue
+            for current, _dirs, names in os.walk(entry):
+                for name in names:
+                    try:
+                        removed_size += os.path.getsize(os.path.join(current, name))
+                    except OSError:
+                        continue
+                    removed_files += 1
+            shutil.rmtree(entry, ignore_errors=True)
+        else:
+            try:
+                removed_size += entry.stat().st_size
+                entry.unlink()
+                removed_files += 1
+            except OSError:
+                continue
+
+    # 都清空了就把 .cache 也收掉（archive 或保留目录还在时 rmdir 会失败，无妨）
+    try:
+        os.rmdir(cache)
+    except OSError:
+        pass
+
+    return {
+        "ok": True,
+        "removed": {"size": removed_size, "files": removed_files},
+        "kept": kept_dirs,
+        "forced": force,
+    }
+
+
+def _is_link(path):
+    """符号链接或 Windows 目录联接（junction）。
+
+    junction 不需要管理员权限就能建，是更现实的逃逸手段；
+    `os.path.islink` 对 junction 返回 False，必须单独判断（3.12 起有 isjunction）。
+    """
+    try:
+        if os.path.islink(path):
+            return True
+        checker = getattr(os.path, "isjunction", None)
+        if checker is not None and checker(path):
+            return True
+    except OSError:
+        return True
+    return False
 
 
 def _collect_archive_entries(targets):
@@ -209,19 +280,47 @@ def _collect_archive_entries(targets):
     entries = []
     single = len(targets) == 1
 
+    def _safe(full):
+        """展开出来的每一项都要重新校验。
+
+        `_resolve` 只校验了用户"选中"的那一层。目录一旦递归展开，
+        里面可能藏着指向外部的符号链接/目录联接 —— 直接把链接目标读进
+        压缩包，就等于让人从下载目录里读出服务器上任意文件。
+        这里一律跳过链接，并要求解析后的真实路径仍在根目录内。
+        """
+        try:
+            if _is_link(full):
+                return None
+            real = full.resolve()
+        except OSError:
+            return None
+        if real != root and root not in real.parents:
+            return None
+        return real
+
     for target in targets:
+        if _is_link(target):
+            continue
         if target.is_dir():
-            for current, _dirs, names in os.walk(target):
+            for current, dirs, names in os.walk(target):
+                dirs[:] = [d for d in dirs
+                           if not _is_link(os.path.join(current, d))]
                 for name in names:
                     full = Path(current) / name
+                    safe = _safe(full)
+                    if safe is None:
+                        continue
                     try:
                         arc = full.relative_to(root).as_posix()
                     except ValueError:
                         continue
-                    entries.append((full, arc))
+                    entries.append((safe, arc))
         else:
+            safe = _safe(target)
+            if safe is None:
+                raise HTTPException(status_code=400, detail="选中的文件不是普通文件")
             arc = target.name if single else _rel(target)
-            entries.append((target, arc))
+            entries.append((safe, arc))
     return entries
 
 

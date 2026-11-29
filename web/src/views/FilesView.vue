@@ -271,7 +271,8 @@ async function deleteMany(list: FileItem[], silent: boolean) {
 async function cleanCache() {
   try {
     await ElMessageBox.confirm(
-      `清理 ${formatBytes(cache.value.size)} 的分片缓存？未完成的任务会从头开始下。`,
+      `清理 ${formatBytes(cache.value.size)} 的分片缓存？` +
+        '只清理已经没有任务在用的残留分片，正在下载和已暂停的任务不受影响。',
       '清理缓存',
       { type: 'warning', confirmButtonText: '清理', cancelButtonText: '取消' },
     )
@@ -282,7 +283,8 @@ async function cleanCache() {
   try {
     const result = await api.cleanCache()
     await load(currentPath.value)
-    ElMessage.success(`已清理 ${formatBytes(result.removed.size)}`)
+    const kept = result.kept ? `，保留了 ${result.kept} 个任务的分片` : ''
+    ElMessage.success(`已清理 ${formatBytes(result.removed.size)}${kept}`)
   } catch (e) {
     ElMessage.error(e instanceof Error ? e.message : '清理失败')
   }

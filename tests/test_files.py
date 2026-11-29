@@ -5,7 +5,10 @@
 """
 
 import os
+import subprocess
 from pathlib import Path
+
+import pytest
 
 PASSWORD = "password123"
 
@@ -165,7 +168,14 @@ def test_raw_download_missing(client, tmp_path):
 
 # ---------------------------------------------------------------- 清理缓存
 
-def test_clean_cache(client, tmp_path):
+def _work_dir(root: Path, filename: str):
+    """按引擎的规则算出某个下载目标的工作目录。"""
+    from app.engines.http import work_dir_for
+
+    return Path(work_dir_for(str(root / ".cache"), filename))
+
+
+def test_clean_cache_removes_orphans(client, tmp_path):
     root = make_files(tmp_path, "a.iso")
     cache = root / ".cache" / "x-11112222"
     cache.mkdir(parents=True)
@@ -177,6 +187,91 @@ def test_clean_cache(client, tmp_path):
     assert r.json()["removed"]["files"] == 1
     assert not (root / ".cache").exists()
     assert (root / "a.iso").exists()
+
+
+def test_clean_cache_never_touches_inflight_archive(client, tmp_path):
+    """正在传输的临时 ZIP 不能被清掉 —— 那会让打包下载中途断掉。"""
+    root = make_files(tmp_path, "a.iso")
+    archive = root / ".cache" / "archive"
+    archive.mkdir(parents=True)
+    inflight = archive / "inflight.zip"
+    inflight.write_bytes(b"PK" + b"\x00" * 128)
+
+    login(client)
+    r = client.post("/api/files/cache/clean")
+    assert r.status_code == 200
+    assert inflight.exists(), "正在传输的压缩包被删了"
+    assert inflight.read_bytes().startswith(b"PK")
+
+
+def test_clean_cache_keeps_paused_task_parts(client, tmp_path):
+    """暂停中的任务分片必须保留，否则续传进度白丢。"""
+    from app.db import repository as repo
+
+    root = make_files(tmp_path, "a.iso")
+    work = _work_dir(root, "paused.iso")
+    work.mkdir(parents=True)
+    (work / "part0000").write_bytes(b"x" * 512)
+
+    login(client)
+    task_id = repo.create_task("http://example.invalid/paused.iso", status="paused")
+    repo.update_task(task_id, save_path=str(root / "paused.iso"))
+
+    r = client.post("/api/files/cache/clean")
+    assert r.status_code == 200
+    assert work.exists(), "暂停任务的缓存被删了"
+    assert r.json()["kept"] == 1
+
+
+def test_clean_cache_keeps_running_task_parts(client, tmp_path):
+    from app.db import repository as repo
+
+    root = make_files(tmp_path, "a.iso")
+    work = _work_dir(root, "running.iso")
+    work.mkdir(parents=True)
+    (work / "part0000").write_bytes(b"y" * 300)
+
+    login(client)
+    task_id = repo.create_task("http://example.invalid/running.iso", status="downloading")
+    repo.update_task(task_id, save_path=str(root / "running.iso"))
+
+    client.post("/api/files/cache/clean")
+    assert work.exists()
+
+
+def test_clean_cache_drops_parts_of_deleted_tasks(client, tmp_path):
+    """任务已经删了的分片属于孤儿，应该清掉。"""
+    root = make_files(tmp_path, "a.iso")
+    work = _work_dir(root, "gone.iso")
+    work.mkdir(parents=True)
+    (work / "part0001").write_bytes(b"z" * 100)
+
+    login(client)
+    r = client.post("/api/files/cache/clean")
+    assert r.json()["removed"]["files"] == 1
+    assert not work.exists()
+
+
+def test_clean_cache_force_clears_kept(client, tmp_path):
+    """force 才允许把还有任务的缓存一起清掉，但归档目录仍然不动。"""
+    from app.db import repository as repo
+
+    root = make_files(tmp_path, "a.iso")
+    work = _work_dir(root, "paused.iso")
+    work.mkdir(parents=True)
+    (work / "part0000").write_bytes(b"x" * 64)
+    archive = root / ".cache" / "archive"
+    archive.mkdir(parents=True)
+    (archive / "inflight.zip").write_bytes(b"PK")
+
+    login(client)
+    task_id = repo.create_task("http://example.invalid/paused.iso", status="paused")
+    repo.update_task(task_id, save_path=str(root / "paused.iso"))
+
+    r = client.post("/api/files/cache/clean", params={"force": True})
+    assert r.json()["forced"] is True
+    assert not work.exists()
+    assert (archive / "inflight.zip").exists(), "force 也不该删正在传输的 ZIP"
 
 
 # ---------------------------------------------------------------- 批量打包
@@ -260,3 +355,80 @@ def test_archive_temp_file_is_cleaned_up(client, tmp_path):
     archive_dir = root / ".cache" / "archive"
     leftovers = list(archive_dir.glob("*.zip")) if archive_dir.is_dir() else []
     assert leftovers == [], "临时压缩包没有被清理：%s" % leftovers
+
+
+def test_archive_skips_symlinks_inside_directories(client, tmp_path):
+    """目录里藏着指向外部的符号链接时，绝不能把外部文件打进包。
+
+    这是一个真实的逃逸路径：`_resolve` 只校验了用户选中的那一层，
+    递归展开时如果不复查，就能从下载目录里读出服务器上的任意文件。
+    """
+    root = make_files(tmp_path, "sub/a.txt")
+    outside = Path(tmp_path) / "secret.txt"
+    outside.write_text("机密内容", encoding="utf-8")
+
+    link = root / "sub" / "leak.txt"
+    try:
+        os.symlink(str(outside), str(link))
+    except (OSError, NotImplementedError):
+        pytest.skip("这台机器不允许创建符号链接（需要管理员或开发者模式）")
+
+    login(client)
+    r = client.get("/api/files/archive", params={"path": "sub"})
+    assert r.status_code == 200
+
+    files = read_zip(r.content)
+    assert "sub/leak.txt" not in files, "外部文件被打进了压缩包"
+    assert "sub/a.txt" in files
+
+
+def _make_junction(link: Path, target: Path):
+    """建 Windows 目录联接。不需要管理员权限，所以能真的测出来。"""
+    result = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+        capture_output=True, text=True)
+    return result.returncode == 0
+
+
+def test_archive_skips_junction_escape(client, tmp_path):
+    """junction 指向下载目录外面时，外部文件不能被打进压缩包。
+
+    比符号链接更现实：普通用户（无需管理员）就能创建 junction。
+    """
+    root = make_files(tmp_path, "sub/a.txt")
+    outside_dir = Path(tmp_path) / "outside"
+    outside_dir.mkdir()
+    (outside_dir / "secret.txt").write_text("机密内容", encoding="utf-8")
+
+    junction = root / "sub" / "leak"
+    if not _make_junction(junction, outside_dir):
+        pytest.skip("这台机器建不了目录联接")
+
+    login(client)
+    r = client.get("/api/files/archive", params={"path": "sub"})
+    assert r.status_code == 200
+
+    files = read_zip(r.content)
+    assert not any("secret" in name for name in files), \
+        "外部文件被打进了压缩包：%s" % list(files)
+    assert "sub/a.txt" in files
+
+
+def test_archive_rejects_linked_directory_selection(client, tmp_path):
+    """直接选中一个指向外部的目录联接到，也要被拒（解析后已越界）。
+
+    注意 junction 只能指向目录，所以这里用的是目录而不是文件。
+    """
+    root = make_files(tmp_path, "sub/a.txt")
+    outside_dir = Path(tmp_path) / "outside"
+    outside_dir.mkdir()
+    (outside_dir / "secret.txt").write_text("机密", encoding="utf-8")
+
+    junction = root / "leakdir"
+    if not _make_junction(junction, outside_dir):
+        pytest.skip("这台机器建不了目录联接")
+
+    login(client)
+    r = client.get("/api/files/archive", params={"path": "leakdir"})
+    assert r.status_code == 400
+    assert "secret" not in r.text

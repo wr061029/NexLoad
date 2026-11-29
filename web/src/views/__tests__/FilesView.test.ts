@@ -54,7 +54,12 @@ describe('FilesView', () => {
   beforeEach(() => {
     mocks.listFiles.mockResolvedValue(listing())
     mocks.deleteFile.mockResolvedValue({ ok: true, path: 'a.iso', cache: { size: 0, files: 0 } })
-    mocks.cleanCache.mockResolvedValue({ ok: true, removed: { size: 4096, files: 3 } })
+    mocks.cleanCache.mockResolvedValue({
+      ok: true,
+      removed: { size: 4096, files: 3 },
+      kept: 1,
+      forced: false,
+    })
     vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm')
   })
 
