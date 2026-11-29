@@ -87,3 +87,97 @@ def test_parse_share_link():
     parsed = baidu.parse_share_link("https://pan.baidu.com/s/1AbCdEf?pwd=1234")
     assert parsed == {"share_id": "1AbCdEf", "code": "1234"}
     assert baidu.parse_share_link("https://example.com/x") is None
+
+
+# ---------------------------------------------------------------- 上传
+
+def test_upload_three_steps(fake, tmp_path):
+    """precreate → 分片 → create 三步都要正常走完。"""
+    sample = tmp_path / "tiny.bin"
+    # 两个分片，验证分块逻辑
+    sample.write_bytes(b"x" * (4 * 1024 * 1024 + 100))
+
+    seen = []
+    result = baidu.upload(dict(CRED), str(sample), remote_dir="/apps/NexLoad",
+                          on_progress=seen.append)
+
+    assert result["path"] == "/apps/NexLoad/tiny.bin"
+    assert result["seconds"] is False
+    # 分了 2 块
+    assert len(fake.parts) == 2
+    # 进度跑到满
+    assert seen and seen[-1] == sample.stat().st_size
+    # create 登记成功
+    assert fake.files == [{"path": "/apps/NexLoad/tiny.bin",
+                           "size": sample.stat().st_size, "parts": 2}]
+
+
+def test_upload_sends_autoinit(fake, tmp_path):
+    """precreate 必须带 autoinit，否则百度不返回 uploadid。
+
+    这条是踩过的坑：少了它分片上传必然 400 param error。
+    """
+    sample = tmp_path / "a.txt"
+    sample.write_bytes(b"hello")
+
+    baidu.upload(dict(CRED), str(sample), remote_dir="/apps")
+    assert fake.precreate_forms, "没有发 precreate"
+    assert "autoinit" in fake.precreate_forms[0]
+    assert fake.precreate_forms[0]["path"] == "/apps/a.txt"
+
+
+def test_upload_without_autoinit_would_fail(fake, monkeypatch, tmp_path):
+    """反过来验证：如果 autoinit 没发出去，就会因为缺 uploadid 而失败。
+
+    这样以后谁删掉 autoinit，上面的用例和这条都会红。
+    """
+    from app.cloud.base import CloudError
+
+    sample = tmp_path / "b.txt"
+    sample.write_bytes(b"hello")
+
+    # 让 http_json 偷偷把 autoinit 去掉，模拟"忘了加"
+    original = baidu.http_json
+
+    def stripped(method, url, **kwargs):
+        data = dict(kwargs.get("data") or {})
+        data.pop("autoinit", None)
+        kwargs["data"] = data
+        return original(method, url, **kwargs)
+
+    monkeypatch.setattr(baidu, "http_json", stripped)
+
+    with pytest.raises(CloudError) as exc:
+        baidu.upload(dict(CRED), str(sample))
+    assert "uploadid" in str(exc.value)
+
+
+def test_upload_rejects_missing_file(fake):
+    from app.cloud.base import CloudError
+    with pytest.raises(CloudError) as exc:
+        baidu.upload(dict(CRED), "D:/definitely/not/here.bin")
+    assert "不存在" in str(exc.value)
+
+
+def test_create_errno_is_translated(fake, monkeypatch, tmp_path):
+    """errno 要给可操作提示，而不是甩一串数字。"""
+    from app.cloud.base import CloudError
+
+    sample = tmp_path / "c.txt"
+    sample.write_bytes(b"hello")
+
+    original = baidu.http_json
+
+    def broken_create(method, url, **kwargs):
+        payload = original(method, url, **kwargs)
+        if (kwargs.get("params") or {}).get("method") == "create":
+            return {"errno": -10, "path": ""}
+        return payload
+
+    monkeypatch.setattr(baidu, "http_json", broken_create)
+
+    with pytest.raises(CloudError) as exc:
+        baidu.upload(dict(CRED), str(sample))
+    text = str(exc.value)
+    assert "-10" in text
+    assert "审核" in text or "写入权限" in text

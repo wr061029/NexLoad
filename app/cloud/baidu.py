@@ -327,6 +327,9 @@ def parse_share_link(url):
 # 秒传：precreate 返回 return_type=2 时说明服务器已有同内容文件，直接跳过上传。
 
 UPLOAD_BLOCK = 4 * 1024 * 1024
+
+# 百度的 xpan 接口要认这个 UA；不带的话有些接口会返回残缺响应
+API_HEADERS = {"User-Agent": "pan.baidu.com"}
 SUPERFILE_URL = "https://d.pcs.baidu.com/rest/2.0/pcs/superfile2"
 
 
@@ -365,17 +368,23 @@ def upload(cred, local_path, remote_dir="", on_progress=None, cancel_event=None)
     common = {"access_token": token}
 
     # 1) precreate
+    #
+    # autoinit=1 是关键：不加它，百度只回 block_list 和 return_type，
+    # **不返回 uploadid**，后面分片上传必然 400 param error。
+    # 这个字段文档里不显眼，是实测出来才发现的。
     payload = http_json("POST", BASE_URL + "/rest/2.0/xpan/file", params={
         **common, "method": "precreate",
-    }, data={
+    }, headers=API_HEADERS, data={
         "path": remote_path,
         "size": str(size),
         "isdir": "0",
         "block_list": json.dumps(blocks),
         "rtype": "3",
+        "autoinit": "1",
     })
     if payload.get("errno") not in (0, None):
-        raise CloudError("预上传失败（errno=%s）" % payload.get("errno"))
+        raise CloudError("预上传失败（errno=%s）：%s"
+                         % (payload.get("errno"), payload))
 
     uploadid = payload.get("uploadid", "")
     # return_type=2 表示秒传：服务器已有同内容文件，不需要真的传
@@ -384,6 +393,9 @@ def upload(cred, local_path, remote_dir="", on_progress=None, cancel_event=None)
         if on_progress:
             on_progress(size)
         return {"path": remote_path, "seconds": True}
+
+    if not uploadid:
+        raise CloudError("百度没有返回 uploadid，无法继续上传：%s" % payload)
 
     # 2) 逐个分片上传
     sent = 0
@@ -401,7 +413,7 @@ def upload(cred, local_path, remote_dir="", on_progress=None, cancel_event=None)
             }
             try:
                 resp = requests.post(SUPERFILE_URL, params=params, files=files,
-                                     timeout=120)
+                                     headers=API_HEADERS, timeout=120)
             except requests.RequestException as exc:
                 raise CloudError("分片上传失败：%s" % exc)
             if resp.status_code != 200:
@@ -418,7 +430,7 @@ def upload(cred, local_path, remote_dir="", on_progress=None, cancel_event=None)
 def _create_file(cred, remote_path, size, uploadid, blocks):
     payload = http_json("POST", BASE_URL + "/rest/2.0/xpan/file", params={
         "access_token": access_token(cred), "method": "create",
-    }, data={
+    }, headers=API_HEADERS, data={
         "path": remote_path,
         "size": str(size),
         "isdir": "0",
@@ -426,5 +438,19 @@ def _create_file(cred, remote_path, size, uploadid, blocks):
         "block_list": json.dumps(blocks),
         "rtype": "3",
     })
-    if payload.get("errno") not in (0, None):
-        raise CloudError("创建文件失败（errno=%s）" % payload.get("errno"))
+    errno = payload.get("errno")
+    if errno in (0, None):
+        return
+
+    # 百度这几个码很常见，翻译成人话，别让用户对着数字查文档
+    hints = {
+        -6: "身份验证失败，建议重新绑定账号",
+        -7: "文件或目录名错误，或者无权访问",
+        -8: "同名文件已存在",
+        -9: "目标目录不存在",
+        -10: ("百度拒绝创建文件（errno=-10）。读取能用但写入被拒，"
+              "通常是应用还没通过审核或没有写入权限 —— "
+              "到开放平台看看应用状态，或换一个已上线的应用。"),
+    }
+    hint = hints.get(errno, "创建文件失败（errno=%s）" % errno)
+    raise CloudError("%s（文件：%s）" % (hint, remote_path))

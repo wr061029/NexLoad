@@ -91,6 +91,54 @@ class BaiduHandler(BaseHTTPRequestHandler):
 
         return self._json({"errno": -1, "errmsg": path}, 404)
 
+    def do_POST(self):
+        srv = self.server
+        parsed = urlparse(self.path)
+        path = parsed.path
+        query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+
+        # ---- 上传第一步：precreate ----
+        if path.endswith("/xpan/file"):
+            form = {k: v[0] for k, v in parse_qs(raw.decode("utf-8", "replace")).items()}
+            method = query.get("method")
+
+            if method == "precreate":
+                srv.precreate_forms.append(form)
+                blocks = json.loads(form.get("block_list") or "[]")
+
+                # 真实行为：不带 autoinit 就**不返回 uploadid**
+                if "autoinit" not in form:
+                    return self._json({"path": form.get("path"), "return_type": 1,
+                                       "block_list": blocks, "errno": 0})
+
+                srv.uploadid = "up-1"
+                srv.parts = []
+                srv.pending = {"path": form.get("path"),
+                               "size": int(form.get("size") or 0)}
+                return self._json({"path": form.get("path"), "uploadid": "up-1",
+                                   "return_type": 1, "block_list": [0], "errno": 0})
+
+            if method == "create":
+                if form.get("uploadid") != (srv.uploadid or ""):
+                    return self._json({"errno": -10, "path": ""})
+                srv.files.append({"path": form.get("path"),
+                                  "size": int(form.get("size") or 0),
+                                  "parts": len(srv.parts)})
+                return self._json({"errno": 0, "path": form.get("path")})
+
+            return self._json({"errno": 2})
+
+        # ---- 上传第二步：分片 ----
+        if path.endswith("/superfile2"):
+            srv.parts.append({"seq": query.get("partseq"), "size": length})
+            return self._json({"md5": "part-%s" % query.get("partseq"),
+                               "request_id": len(srv.parts)})
+
+        return self._json({"errno": -1, "errmsg": path}, 404)
+
     def _serve_file(self):
         payload = self.server.payload
         total = len(payload)
@@ -122,6 +170,12 @@ def start(payload=None):
     srv.used_tokens = []
     srv.reject = False
     srv.lock = threading.Lock()
+    # 上传状态
+    srv.uploadid = None
+    srv.parts = []
+    srv.files = []
+    srv.pending = {}
+    srv.precreate_forms = []
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, "http://127.0.0.1:%d" % srv.server_address[1]
 
@@ -132,4 +186,5 @@ def patch(monkeypatch, base):
 
     monkeypatch.setattr(baidu, "BASE_URL", base)
     monkeypatch.setattr(baidu, "TOKEN_URL", base + "/oauth/2.0/token")
+    monkeypatch.setattr(baidu, "SUPERFILE_URL", base + "/superfile2")
     baidu._tokens.clear()
