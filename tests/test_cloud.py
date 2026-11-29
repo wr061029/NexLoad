@@ -278,37 +278,39 @@ def test_115_size_limit_message(fake115, monkeypatch):
     assert "msg_code" not in text
 
 
-def test_baidu_resolve_requires_cookie(fake115, monkeypatch):
-    """百度直链必须带网页 Cookie，没有就明确告诉用户去补。"""
-    from app.cloud import baidu as b
-    from app.cloud.base import CloudError
+def test_baidu_resolve_appends_access_token(fake115, monkeypatch):
+    """直链必须拼上 access_token，否则 403 user not exists。
 
-    def fake_get(cred, path, params, _retried=False):
-        if path.endswith("/xpan/nas"):
-            return {"errno": 0, "baidu_name": "t"}
-        if path.endswith("/xpan/multimedia"):
-            return {"list": [{"dlink": "https://d.pcs.baidu.com/file/x", "size": 10}]}
-        return {"errno": 0}
-
-    monkeypatch.setattr(b, "_get", fake_get)
-
-    with pytest.raises(CloudError) as exc:
-        b.resolve({"app_key": "k", "secret_key": "s", "refresh_token": "r"}, "123")
-    assert "Cookie" in str(exc.value)
-
-
-def test_baidu_resolve_with_cookie(fake115, monkeypatch):
-    """有 Cookie 时，UA 和 Cookie 都要带上。"""
+    不需要网页 Cookie —— 这是实测出来的：dlink + ?access_token= + UA 就 206。
+    """
     from app.cloud import baidu as b
 
     def fake_get(cred, path, params, _retried=False):
         if path.endswith("/xpan/multimedia"):
-            return {"list": [{"dlink": "https://d.pcs.baidu.com/file/x", "size": 10}]}
+            return {"list": [{"dlink": "https://d.pcs.baidu.com/file/x?fid=1", "size": 10}]}
         return {"errno": 0, "baidu_name": "t"}
 
     monkeypatch.setattr(b, "_get", fake_get)
+    monkeypatch.setattr(b, "access_token", lambda cred, force=False: "TK123")
 
-    info = b.resolve({"app_key": "k", "secret_key": "s", "refresh_token": "r",
-                      "cookie": "BDUSS=abc; STOKEN=def"}, "123")
+    info = b.resolve({"app_key": "k", "secret_key": "s", "refresh_token": "r"}, "123")
+    assert info["url"] == "https://d.pcs.baidu.com/file/x?fid=1&access_token=TK123"
     assert info["headers"]["User-Agent"] == "pan.baidu.com"
-    assert "BDUSS=abc" in info["headers"]["Cookie"]
+    # 不该再要求 Cookie
+    assert "Cookie" not in info["headers"]
+
+
+def test_baidu_resolve_handles_dlink_without_query(fake115, monkeypatch):
+    """dlink 没有查询串时要用 ? 接，而不是 &。"""
+    from app.cloud import baidu as b
+
+    def fake_get(cred, path, params, _retried=False):
+        if path.endswith("/xpan/multimedia"):
+            return {"list": [{"dlink": "https://d.pcs.baidu.com/file/y", "size": 10}]}
+        return {"errno": 0, "baidu_name": "t"}
+
+    monkeypatch.setattr(b, "_get", fake_get)
+    monkeypatch.setattr(b, "access_token", lambda cred, force=False: "TK")
+
+    info = b.resolve({"app_key": "k", "secret_key": "s", "refresh_token": "r"}, "1")
+    assert info["url"] == "https://d.pcs.baidu.com/file/y?access_token=TK"

@@ -55,13 +55,6 @@ CREDENTIAL_FIELDS = [
         "required": True,
         "secret": True,
     },
-    {
-        "key": "cookie",
-        "label": "网页 Cookie",
-        "placeholder": "下载才需要：登录 pan.baidu.com 后从开发者工具复制整段 Cookie",
-        "required": False,
-        "secret": True,
-    },
 ]
 
 _tokens = TokenCache()
@@ -283,20 +276,19 @@ def resolve(cred, file_id):
     if dlink.startswith("http://"):
         dlink = "https://" + dlink[len("http://"):]
 
-    # 直链还要过一层身份校验：只带 UA 会返回
+    # 直链本身还要过一层身份校验：只带 UA 会返回
     # {"error_code":31045,"error_msg":"user not exists"}。
-    # 百度要求同时带网页登录态的 Cookie，OAuth 的 access_token 不顶用。
-    raw_cookie = str(cred.get("cookie") or "").strip()
-    if not raw_cookie:
-        raise CloudError(
-            "百度下载直链必须带网页 Cookie（只带 access_token 会报 user not exists）。"
-            "请到「网盘下载」页给这个账号补上「网页 Cookie」——"
-            "登录 pan.baidu.com 后从开发者工具复制整段 Cookie。")
+    # 正确做法是把 access_token 拼到直链上（官方 SDK 就是这么干的）：
+    #   dlink + "&access_token=<token>" + UA  →  206
+    # 实测不需要网页 Cookie。
+    token = access_token(cred)
+    sep = "&" if "?" in dlink else "?"
+    signed = "%s%saccess_token=%s" % (dlink, sep, token)
 
     return {
-        "url": dlink,
-        # UA 和 Cookie 缺一个都下不了
-        "headers": {"User-Agent": "pan.baidu.com", "Cookie": raw_cookie},
+        "url": signed,
+        # 少了这个 UA 百度会直接 403
+        "headers": {"User-Agent": "pan.baidu.com"},
         "filename": "",
         "size": int(info.get("size") or 0),
         "expires_at": int(time.time()) + 21600,
