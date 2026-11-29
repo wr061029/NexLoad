@@ -8,13 +8,14 @@
 """
 
 import os
+import re
 import shutil
 import time
 import uuid
 import zipfile
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
@@ -150,6 +151,123 @@ def download_file(path: str = Query(..., description="相对下载根目录的�
     if not target.is_file():
         raise HTTPException(status_code=404, detail="文件不存在")
     return FileResponse(str(target), filename=target.name)
+
+
+# ------------------------------------------------------------------ 上传 / 新建文件夹
+#
+# 这里和「网盘上传」是两回事：那是把服务器上的文件传到网盘，
+# 这是把用户电脑上的文件传到服务器。
+
+# 单个文件上限。浏览器上传没有断点续传，太大容易半路失败
+MAX_UPLOAD_BYTES = 8 * 1024 * 1024 * 1024
+
+# 文件名里不能出现的东西（Windows 上非法，或者能跳出目录）
+_BAD_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def _safe_name(name):
+    """把用户给的文件名/目录名收敛成安全的名字。
+
+    这里不是"尽量保留原样"，而是**必须挡住路径成分**：
+    上传接口写的是磁盘，一个 "../" 就能写到下载目录外面去。
+    """
+    text = (name or "").strip()
+    text = os.path.basename(text)          # 去掉任何目录成分
+    text = _BAD_NAME.sub("_", text)
+    text = text.strip(" .")                # Windows 上结尾的点和空格会被吃掉
+    if not text or text in (".", ".."):
+        raise HTTPException(status_code=400, detail="文件名不合法")
+    if len(text) > 200:
+        text = text[:200]
+    return text
+
+
+def _ensure_dir(parent, relative):
+    """按 folder upload 传来的相对路径，逐级建目录。"""
+    current = parent
+    for part in (relative or "").replace("\\", "/").split("/"):
+        if not part:
+            continue
+        current = current / _safe_name(part)
+        current.mkdir(exist_ok=True)
+    return current
+
+
+@router.post("/upload")
+async def upload_file(
+    path: str = Query("", description="目标目录（相对下载根目录）"),
+    relative: str = Query("", description="保留的子目录结构，用于文件夹上传"),
+    file: UploadFile = File(...),
+):
+    """把用户电脑上的一个文件传到服务器。
+
+    一次一个文件：浏览器端可以按文件报进度、失败只重传那一个。
+    文件夹上传时前端把 webkitRelativePath 放进 relative，这里按目录结构落盘。
+    """
+    root = _root()
+    parent = _resolve(path)
+    if not parent.is_dir():
+        raise HTTPException(status_code=400, detail="目标目录不存在")
+
+    name = _safe_name(file.filename or "upload.bin")
+
+    # folder upload：先在目标目录下还原子目录
+    folder = _ensure_dir(parent, relative)
+    if folder != root and root not in folder.parents and folder != parent:
+        raise HTTPException(status_code=400, detail="路径越界")
+
+    target = folder / name
+    if target.exists():
+        raise HTTPException(status_code=409, detail="同名文件已存在：%s" % name)
+
+    # 先写临时文件，成功后再改名 —— 中途断开不会留下半个文件冒充成品
+    temp = target.with_name(target.name + ".uploading")
+    written = 0
+    try:
+        with open(temp, "wb") as out:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > MAX_UPLOAD_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="文件超过上限 %.0f GB" % (MAX_UPLOAD_BYTES / 1024 ** 3))
+                out.write(chunk)
+        os.replace(temp, target)
+    except HTTPException:
+        temp.unlink(missing_ok=True)
+        raise
+    except OSError as exc:
+        temp.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="写入失败：%s" % exc)
+
+    return {
+        "ok": True,
+        "name": name,
+        "path": _rel(target),
+        "size": written,
+    }
+
+
+@router.post("/mkdir", status_code=201)
+def make_dir(path: str = Query("", description="建在哪个目录下"), name: str = Query(...)):
+    """新建文件夹。"""
+    parent = _resolve(path)
+    if not parent.is_dir():
+        raise HTTPException(status_code=400, detail="父目录不存在")
+
+    folder = parent / _safe_name(name)
+    if folder.exists():
+        raise HTTPException(status_code=409, detail="同名文件夹已存在")
+
+    try:
+        folder.mkdir()
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="创建失败：%s" % exc)
+
+    return {"ok": True, "name": folder.name, "path": _rel(folder)}
 
 
 @router.delete("")

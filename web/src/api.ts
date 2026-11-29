@@ -168,6 +168,70 @@ export const api = {
     '/api/files/archive?' +
     paths.map((p) => 'path=' + encodeURIComponent(p)).join('&'),
 
+  /**
+   * 上传一个文件到服务器。
+   *
+   * 用 XMLHttpRequest 而不是 fetch：只有它能拿到上传进度。
+   * 一次传一个文件，失败只重传那一个；文件夹上传靠 relative 保留目录结构。
+   */
+  uploadFile: (
+    path: string,
+    relative: string,
+    file: File,
+    onProgress?: (ratio: number) => void,
+  ) =>
+    new Promise<{ ok: boolean; name: string; path: string; size: number }>(
+      (resolve, reject) => {
+        const form = new FormData()
+        form.append('file', file)
+
+        const query =
+          '?path=' +
+          encodeURIComponent(path) +
+          '&relative=' +
+          encodeURIComponent(relative)
+
+        const xhr = new XMLHttpRequest()
+        xhr.open('POST', '/api/files/upload' + query)
+
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable && onProgress) {
+            onProgress(event.loaded / event.total)
+          }
+        }
+
+        xhr.onload = () => {
+          let data: unknown = null
+          try {
+            data = JSON.parse(xhr.responseText)
+          } catch {
+            data = null
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(data as { ok: boolean; name: string; path: string; size: number })
+            return
+          }
+          const detail =
+            (data && typeof data === 'object' && 'detail' in data
+              ? String((data as Record<string, unknown>).detail)
+              : '') || `HTTP ${xhr.status}`
+          reject(new ApiError(xhr.status, detail))
+        }
+
+        xhr.onerror = () => reject(new Error('网络错误，上传失败'))
+        xhr.send(form)
+      },
+    ),
+
+  makeDir: (path: string, name: string) =>
+    request<{ ok: boolean; name: string; path: string }>(
+      '/api/files/mkdir?path=' +
+        encodeURIComponent(path) +
+        '&name=' +
+        encodeURIComponent(name),
+      { method: 'POST' },
+    ),
+
   /* ---------------- 网盘 ---------------- */
 
   cloudProviders: () =>

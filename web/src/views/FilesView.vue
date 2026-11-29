@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -203,6 +203,98 @@ function downloadSelected() {
   ElMessage.success(`正在打包 ${selectedItems.value.length} 项，浏览器会开始下载`)
 }
 
+/* ---------------------------------------------------------------- 上传到服务器 / 新建文件夹 */
+
+const fileInput = ref<HTMLInputElement | null>(null)
+const folderInput = ref<HTMLInputElement | null>(null)
+
+const uploader = reactive({
+  running: false,
+  total: 0,
+  done: 0,
+  current: '',
+  percent: 0,
+  failed: [] as string[],
+})
+
+const mkdir = reactive({ visible: false, name: '', busy: false })
+
+function pickFiles() {
+  fileInput.value?.click()
+}
+
+function pickFolder() {
+  folderInput.value?.click()
+}
+
+async function uploadPicked(event: Event) {
+  const input = event.target as HTMLInputElement
+  const list = Array.from(input.files || [])
+  input.value = ''
+  if (!list.length) return
+
+  uploader.running = true
+  uploader.total = list.length
+  uploader.done = 0
+  uploader.current = ''
+  uploader.percent = 0
+  uploader.failed = []
+
+  for (const file of list) {
+    // 文件夹上传时 webkitRelativePath 是 "文件夹/子目录/文件"，目录部分要保留
+    const full = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
+    const parts = full.split('/')
+    parts.pop()
+    const relative = parts.join('/')
+
+    uploader.current = full
+    uploader.percent = 0
+
+    try {
+      await api.uploadFile(currentPath.value, relative, file, (ratio) => {
+        uploader.percent = Math.round(ratio * 100)
+      })
+    } catch (e) {
+      uploader.failed.push(`${file.name}: ${e instanceof Error ? e.message : '失败'}`)
+    }
+    uploader.done += 1
+  }
+
+  uploader.running = false
+  await load(currentPath.value)
+
+  if (uploader.failed.length) {
+    ElMessage.error(
+      uploader.total === uploader.failed.length
+        ? `上传失败：${uploader.failed[0]}`
+        : `成功 ${uploader.total - uploader.failed.length} 个，失败 ${uploader.failed.length} 个：${uploader.failed[0]}`,
+    )
+  } else {
+    ElMessage.success(`已上传 ${uploader.total} 个文件`)
+  }
+}
+
+async function submitMkdir() {
+  const name = mkdir.name.trim()
+  if (!name) {
+    ElMessage.warning('文件夹名不能为空')
+    return
+  }
+
+  mkdir.busy = true
+  try {
+    await api.makeDir(currentPath.value, name)
+    mkdir.visible = false
+    mkdir.name = ''
+    await load(currentPath.value)
+    ElMessage.success('已创建')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '创建失败')
+  } finally {
+    mkdir.busy = false
+  }
+}
+
 /* ---------------------------------------------------------------- 上传到网盘 */
 
 const upload = reactive({
@@ -381,7 +473,27 @@ function formatTime(epoch: number): string {
     <div class="page-title">
       文件管理
       <span class="spacer" />
+      <el-button @click="pickFiles">上传文件</el-button>
+      <el-button @click="pickFolder">上传文件夹</el-button>
+      <el-button @click="mkdir.visible = true">新建文件夹</el-button>
       <el-button :icon="Refresh" :loading="loading" @click="load(currentPath)">刷新</el-button>
+    </div>
+
+    <!-- 真正的 file input，藏在页面上；webkitdirectory 让它变成选文件夹 -->
+    <input ref="fileInput" type="file" multiple hidden @change="uploadPicked" />
+    <input ref="folderInput" type="file" webkitdirectory multiple hidden
+           @change="uploadPicked" />
+
+    <div v-if="uploader.running || uploader.failed.length" class="upload-bar">
+      <span class="upload-name">
+        上传中 {{ uploader.done }}/{{ uploader.total }} · {{ uploader.current }}
+      </span>
+      <span class="spacer" />
+      <el-progress
+        :percentage="uploader.percent"
+        :stroke-width="6"
+        style="width: 220px"
+      />
     </div>
 
     <div class="toolbar">
@@ -575,6 +687,22 @@ function formatTime(epoch: number): string {
         <el-button type="primary" :loading="upload.busy" @click="submitUpload">
           开始上传
         </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 新建文件夹 -->
+    <el-dialog v-model="mkdir.visible" title="新建文件夹" width="420px">
+      <el-form label-width="80px">
+        <el-form-item label="名称">
+          <el-input v-model="mkdir.name" placeholder="文件夹名" @keyup.enter="submitMkdir" />
+        </el-form-item>
+      </el-form>
+      <div class="setting-hint" style="margin: 0">
+        会在当前目录（{{ currentPath || '下载目录' }}）下创建。
+      </div>
+      <template #footer>
+        <el-button @click="mkdir.visible = false">取消</el-button>
+        <el-button type="primary" :loading="mkdir.busy" @click="submitMkdir">创建</el-button>
       </template>
     </el-dialog>
   </div>

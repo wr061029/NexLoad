@@ -2002,3 +2002,23 @@ html.dark {
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.04);
 }
+
+/* 上传进度条 */
+.upload-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(59, 140, 255, 0.1);
+  border: 1px solid rgba(59, 140, 255, 0.3);
+  font-size: 12px;
+}
+
+.upload-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 46%;
+}

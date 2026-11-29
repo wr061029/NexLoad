@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   archiveUrl: vi.fn(
     (paths: string[]) => '/api/files/archive?' + paths.map((p) => 'path=' + encodeURIComponent(p)).join('&'),
   ),
+  makeDir: vi.fn(),
+  uploadFile: vi.fn(),
 }))
 
 vi.mock('../../api', () => ({
@@ -22,6 +24,8 @@ vi.mock('../../api', () => ({
     cleanCache: mocks.cleanCache,
     fileRawUrl: mocks.fileRawUrl,
     archiveUrl: mocks.archiveUrl,
+    makeDir: mocks.makeDir,
+    uploadFile: mocks.uploadFile,
   },
 }))
 
@@ -341,5 +345,48 @@ describe('FilesView', () => {
 
     const input = wrapper.find('.toolbar-search input').element as HTMLInputElement
     expect(input.value).toBe('')
+  })
+
+  /* ------------------------------ 上传 / 新建文件夹 ------------------------------ */
+
+  it('工具栏有上传文件和新建文件夹按钮', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const texts = wrapper.findAll('button').map((b) => b.text())
+    expect(texts.some((t) => t.includes('上传文件'))).toBe(true)
+    expect(texts.some((t) => t.includes('上传文件夹'))).toBe(true)
+    expect(texts.some((t) => t.includes('新建文件夹'))).toBe(true)
+  })
+
+  it('两个 file input：一个普通、一个选文件夹', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const inputs = wrapper.findAll('input[type="file"]')
+    expect(inputs.length).toBe(2)
+    expect(inputs.some((i) => i.attributes('webkitdirectory') !== undefined)).toBe(true)
+  })
+
+  it('新建文件夹会调用接口并刷新', async () => {
+    mocks.makeDir.mockResolvedValue({ ok: true, name: '新目录', path: '新目录' })
+
+    const wrapper = mountView()
+    await flushPromises()
+    mocks.listFiles.mockClear()
+
+    const button = wrapper.findAll('button').find((b) => b.text().includes('新建文件夹'))
+    await button!.trigger('click')
+    await flushPromises()
+
+    const input = wrapper.find('.el-dialog input')
+    await input.setValue('新目录')
+
+    const create = wrapper.findAll('button').find((b) => b.text().trim() === '创建')
+    await create!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.makeDir).toHaveBeenCalledWith('', '新目录')
+    expect(mocks.listFiles).toHaveBeenCalled()
   })
 })
