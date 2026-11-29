@@ -9,6 +9,7 @@ import type {
   Settings,
   TaskItem,
   ThemeImage,
+  UploadJob,
 } from './types'
 
 export class ApiError extends Error {
@@ -211,6 +212,21 @@ export const api = {
         body: JSON.stringify({ app_key: appKey, secret_key: secretKey, code }),
       },
     ),
+
+  /* ---------------- 上传 ---------------- */
+
+  startUpload: (accountId: number, path: string, remoteDir = '/') =>
+    request<UploadJob>('/api/cloud/upload', {
+      method: 'POST',
+      body: JSON.stringify({ account_id: accountId, path, remote_dir: remoteDir }),
+    }),
+
+  getUpload: (jobId: string) => request<UploadJob>(`/api/cloud/upload/${jobId}`),
+
+  listUploads: () => request<{ items: UploadJob[] }>('/api/cloud/uploads'),
+
+  cancelUpload: (jobId: string) =>
+    request<{ ok: boolean }>(`/api/cloud/upload/${jobId}/cancel`, { method: 'POST' }),
 
   createCloudTask: (payload: {
     account_id: number

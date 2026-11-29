@@ -6,7 +6,7 @@ import { Back, Delete, Download, FolderOpened, Refresh, Search } from '@element-
 
 import { api, ApiError } from '../api'
 import { formatBytes } from '../taskui'
-import type { FileItem, FileListing } from '../types'
+import type { CloudAccount, FileItem, FileListing, UploadJob } from '../types'
 
 const router = useRouter()
 
@@ -202,6 +202,83 @@ function downloadSelected() {
   downloadArchive(selectedItems.value)
   ElMessage.success(`正在打包 ${selectedItems.value.length} 项，浏览器会开始下载`)
 }
+
+/* ---------------------------------------------------------------- 上传到网盘 */
+
+const upload = reactive({
+  visible: false,
+  item: null as FileItem | null,
+  accounts: [] as CloudAccount[],
+  accountId: 0,
+  remoteDir: '/',
+  job: null as UploadJob | null,
+  busy: false,
+})
+let uploadTimer: number | null = null
+
+async function openUpload(item: FileItem) {
+  if (item.is_dir) {
+    ElMessage.info('文件夹暂不支持上传，请先进入目录逐个上传')
+    return
+  }
+
+  upload.item = item
+  upload.job = null
+  upload.remoteDir = '/'
+  upload.visible = true
+  upload.busy = false
+
+  try {
+    const data = await api.cloudAccounts()
+    upload.accounts = data.items
+    upload.accountId = upload.accounts[0]?.id ?? 0
+    if (!upload.accounts.length) {
+      ElMessage.warning('还没有绑定网盘账号，先去「网盘下载」页绑定')
+    }
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '读取网盘账号失败')
+  }
+}
+
+async function submitUpload() {
+  if (!upload.item || !upload.accountId) {
+    ElMessage.warning('先选一个网盘账号')
+    return
+  }
+
+  upload.busy = true
+  try {
+    upload.job = await api.startUpload(upload.accountId, upload.item.path, upload.remoteDir)
+    watchUpload(upload.job.id)
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '上传失败')
+  } finally {
+    upload.busy = false
+  }
+}
+
+function watchUpload(jobId: string) {
+  if (uploadTimer !== null) window.clearInterval(uploadTimer)
+  uploadTimer = window.setInterval(async () => {
+    try {
+      const job = await api.getUpload(jobId)
+      upload.job = job
+      if (job.status !== 'uploading') {
+        if (uploadTimer !== null) window.clearInterval(uploadTimer)
+        uploadTimer = null
+        if (job.status === 'done') ElMessage.success(`已上传：${job.name}`)
+        else if (job.status === 'failed') ElMessage.error(job.error || '上传失败')
+      }
+    } catch {
+      if (uploadTimer !== null) window.clearInterval(uploadTimer)
+      uploadTimer = null
+    }
+  }, 700)
+}
+
+onBeforeUnmount(() => {
+  if (uploadTimer !== null) window.clearInterval(uploadTimer)
+})
 
 /* ---------------------------------------------------------------- 删除 */
 
@@ -419,6 +496,9 @@ function formatTime(epoch: number): string {
             <el-button v-else size="small" :icon="FolderOpened" @click.stop="load(item.path)">
               打开
             </el-button>
+            <el-button v-if="!item.is_dir" size="small" @click.stop="openUpload(item)">
+              上传
+            </el-button>
             <el-button size="small" type="danger" :icon="Delete" @click.stop="remove(item)">
               删除
             </el-button>
@@ -447,9 +527,55 @@ function formatTime(epoch: number): string {
       <button class="context-item" @click="downloadArchive([menu.item!]); hideMenu()">
         <span>⧉</span> 打包下载
       </button>
+      <button v-if="!menu.item.is_dir" class="context-item"
+              @click="openUpload(menu.item!); hideMenu()">
+        <span>↑</span> 上传到网盘
+      </button>
       <button class="context-item danger" @click="remove(menu.item!); hideMenu()">
         <span>✕</span> 删除
       </button>
     </div>
+
+    <!-- 上传到网盘 -->
+    <el-dialog v-model="upload.visible" title="上传到网盘" width="480px">
+      <div v-if="upload.item" class="dialog-hint">
+        把「{{ upload.item.name }}」（{{ formatBytes(upload.item.size) }}）传回网盘。
+      </div>
+
+      <el-form label-width="96px">
+        <el-form-item label="网盘账号">
+          <el-select v-model="upload.accountId" placeholder="选择账号" style="width: 100%">
+            <el-option
+              v-for="account in upload.accounts"
+              :key="account.id"
+              :label="`${account.provider_label} · ${account.name}`"
+              :value="account.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="目标目录">
+          <el-input v-model="upload.remoteDir" placeholder="/（根目录）" />
+        </el-form-item>
+      </el-form>
+
+      <div v-if="upload.job" class="upload-progress">
+        <el-progress
+          :percentage="upload.job.percent"
+          :status="upload.job.status === 'failed' ? 'exception'
+                   : upload.job.status === 'done' ? 'success' : ''"
+        />
+        <div class="setting-hint" style="margin: 6px 0 0">
+          {{ formatBytes(upload.job.sent) }} / {{ formatBytes(upload.job.size) }}
+          <span v-if="upload.job.status === 'failed'"> · {{ upload.job.error }}</span>
+        </div>
+      </div>
+
+      <template #footer>
+        <el-button @click="upload.visible = false">关闭</el-button>
+        <el-button type="primary" :loading="upload.busy" @click="submitUpload">
+          开始上传
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>

@@ -1,4 +1,4 @@
-﻿"""网盘接口：服务商列表、账号绑定、列文件、建任务。
+"""网盘接口：服务商列表、账号绑定、列文件、建任务。
 
 三条规矩：
 1. **凭据永不原样返回**。列表里 AppSecret / refresh_token 一律打码，
@@ -42,6 +42,12 @@ class CloudTaskIn(BaseModel):
 
 class AuthorizeIn(BaseModel):
     app_key: str
+
+
+class UploadIn(BaseModel):
+    account_id: int
+    path: str
+    remote_dir: str = "/"
 
 
 class ExchangeIn(BaseModel):
@@ -249,3 +255,61 @@ def create_cloud_task(body: CloudTaskIn):
     manager.kick()
 
     return {"id": task_id, "threads": threads}
+
+
+# ------------------------------------------------------------------ 上传
+#
+# 语义：把「文件管理」里已经下好的文件传回网盘。
+# 上传在后台线程跑，接口立刻返回 job id，前端轮询进度。
+
+@router.post("/upload", status_code=201)
+def start_upload(body: UploadIn):
+    from app.cloud import uploads
+    from app.core import settings_store as store
+    from pathlib import Path
+
+    account = _load_account(body.account_id)
+    module = get_provider(account.provider)
+
+    if not hasattr(module, "upload"):
+        raise HTTPException(status_code=400, detail="%s 暂不支持上传" % module.LABEL)
+
+    # 路径必须落在下载目录内 —— 和文件管理接口同一套规矩，
+    # 否则这个接口就成了"把服务器任意文件传上网盘"的通道。
+    root = Path(store.get("download_dir")).resolve()
+    try:
+        target = (root / (body.path or "").lstrip("/")).resolve()
+    except OSError:
+        raise HTTPException(status_code=400, detail="路径无效")
+    if target != root and root not in target.parents:
+        raise HTTPException(status_code=400, detail="只能上传下载目录里的文件")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="文件不存在")
+
+    try:
+        return uploads.start(account.id, str(target), body.remote_dir)
+    except CloudError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/uploads")
+def list_uploads():
+    from app.cloud import uploads
+    return {"items": uploads.list_jobs()}
+
+
+@router.get("/upload/{job_id}")
+def get_upload(job_id: str):
+    from app.cloud import uploads
+    job = uploads.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="上传任务不存在")
+    return job
+
+
+@router.post("/upload/{job_id}/cancel")
+def cancel_upload(job_id: str):
+    from app.cloud import uploads
+    if not uploads.cancel(job_id):
+        raise HTTPException(status_code=404, detail="上传任务不存在")
+    return {"ok": True}

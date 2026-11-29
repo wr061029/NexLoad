@@ -279,3 +279,24 @@ def parse_cookie(text):
     return {key: ("******" if key in ("SEID", "KID") else value)
             for key, value in pairs.items()
             if re.match(r"^[A-Za-z_]+$", key)}
+
+
+def upload(cred, local_path, remote_dir="", on_progress=None, cancel_event=None):
+    """115 上传：暂未实现，原因写清楚。
+
+    下载是"取一个链接"，上传是"把字节推到阿里云 OSS"。115 的上传走的是
+    STS 临时凭据 + OSS 直传 + 回站登记三段：
+
+        1. GET uplb.115.com/3.0/getuploadinfo.php
+           → {"endpoint": "https://oss-cn-shenzhen.aliyuncs.com", ...}
+        2. GET uplb.115.com/3.0/gettoken.php
+           → {"AccessKeyId", "AccessKeySecret", "SecurityToken"}
+        3. 用这套 STS 凭据向 OSS 上传（要自己实现 OSS 的签名 / POST policy）
+        4. 回 115 登记文件，拿到 pickcode
+
+    第 3 步是整个工作量的大头，而且 OSS 的签名细节要靠抓包对齐。
+    没实现的事情不假装实现 —— 与其给一个"点了没反应"的按钮，不如直说。
+    """
+    raise CloudError(
+        "115 上传暂未实现（需要 OSS STS 直传 + 签名）。"
+        "目前可以先下后传的只有百度网盘。")

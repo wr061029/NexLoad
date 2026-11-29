@@ -1,6 +1,6 @@
-﻿"""百度网盘适配器。
+"""百度网盘适配器。
 
-和其它网盘适配器一样：只换 token、列目录、拿直链，下载交给本地引擎。
+和其它网盘适配器一样：列目录、拿直链、上传，下载交给本地引擎。
 
 **为什么百度必须自己注册应用**：百度网盘没有公开的、内置的第三方凭据。
 官方接口（xpan）要求传 access_token，而 access_token 由 AppKey/SecretKey 换出来，
@@ -13,9 +13,12 @@
 """
 
 import hashlib
+import json
 import re
 import time
 from urllib.parse import urlencode
+
+import requests
 
 from app.cloud.base import (
     CloudError,
@@ -240,11 +243,13 @@ def resolve(cred, file_id):
 def parse_share_link(url):
     """从分享链接里抠出 share_id / 提取码。
 
-    百度分享页本身要过一层验证（有时还有验证码），真正解析成文件 id
-    需要模拟一整套请求。这里只做识别，把能不能支持说清楚：
-    没把握的事不做假实现。
+    百度分享页要过一层验证（有时还有验证码），真正解析成文件 id 需要模拟
+    一整套请求。这里只做识别：没把握的事不做假实现。
     """
     text = (url or "").strip()
+    if not text:
+        return None
+
     match = re.search(r"pan\.baidu\.com/s/([0-9A-Za-z_\-]+)", text)
     if not match:
         return None
@@ -253,3 +258,115 @@ def parse_share_link(url):
     if code_match:
         code = code_match.group(1)
     return {"share_id": match.group(1), "code": code}
+
+
+# ------------------------------------------------------------------ 上传
+#
+# 百度官方的分片上传是三步（文档写明）：
+#   1. precreate  告诉它要传什么：路径、大小、每个 4MB 块的 md5
+#   2. superfile2 逐个分片上传
+#   3. create     通知它拼起来
+# 秒传：precreate 返回 return_type=2 时说明服务器已有同内容文件，直接跳过上传。
+
+UPLOAD_BLOCK = 4 * 1024 * 1024
+SUPERFILE_URL = "https://d.pcs.baidu.com/rest/2.0/pcs/superfile2"
+
+
+def _block_md5(text_path):
+    """先算每块的 md5（上传前要一起提交）。"""
+    digests = []
+    with open(text_path, "rb") as handle:
+        while True:
+            chunk = handle.read(UPLOAD_BLOCK)
+            if not chunk:
+                break
+            digests.append(hashlib.md5(chunk).hexdigest())
+    return digests
+
+
+def upload(cred, local_path, remote_dir="", on_progress=None, cancel_event=None):
+    """把本地文件传到百度网盘。remote_dir 是网盘里的目录（默认 /）。"""
+    import os
+
+    cred = load_credential(cred)
+    _require(cred)
+
+    if not os.path.isfile(local_path):
+        raise CloudError("文件不存在：%s" % local_path)
+
+    name = os.path.basename(local_path)
+    size = os.path.getsize(local_path)
+    folder = (remote_dir or "/").rstrip("/")
+    remote_path = "%s/%s" % (folder, name) if folder else "/%s" % name
+
+    blocks = _block_md5(local_path)
+    if not blocks:
+        raise CloudError("空文件不支持上传")
+
+    token = access_token(cred)
+    common = {"access_token": token}
+
+    # 1) precreate
+    payload = http_json("POST", BASE_URL + "/rest/2.0/xpan/file", params={
+        **common, "method": "precreate",
+    }, data={
+        "path": remote_path,
+        "size": str(size),
+        "isdir": "0",
+        "block_list": json.dumps(blocks),
+        "rtype": "3",
+    })
+    if payload.get("errno") not in (0, None):
+        raise CloudError("预上传失败（errno=%s）" % payload.get("errno"))
+
+    uploadid = payload.get("uploadid", "")
+    # return_type=2 表示秒传：服务器已有同内容文件，不需要真的传
+    if payload.get("return_type") == 2:
+        _create_file(cred, remote_path, size, uploadid, blocks)
+        if on_progress:
+            on_progress(size)
+        return {"path": remote_path, "seconds": True}
+
+    # 2) 逐个分片上传
+    sent = 0
+    with open(local_path, "rb") as handle:
+        for seq in range(len(blocks)):
+            if cancel_event is not None and cancel_event.is_set():
+                raise CloudError("上传已取消")
+            chunk = handle.read(UPLOAD_BLOCK)
+            if not chunk:
+                break
+            files = {"file": ("blob", chunk, "application/octet-stream")}
+            params = {
+                **common, "method": "upload", "type": "tmpfile",
+                "path": remote_path, "uploadid": uploadid, "partseq": str(seq),
+            }
+            try:
+                resp = requests.post(SUPERFILE_URL, params=params, files=files,
+                                     timeout=120)
+            except requests.RequestException as exc:
+                raise CloudError("分片上传失败：%s" % exc)
+            if resp.status_code != 200:
+                raise CloudError("分片 %d 上传失败（HTTP %d）" % (seq, resp.status_code))
+            sent += len(chunk)
+            if on_progress:
+                on_progress(sent)
+
+    # 3) create
+    _create_file(cred, remote_path, size, uploadid, blocks)
+    return {"path": remote_path, "seconds": False}
+
+
+def _create_file(cred, remote_path, size, uploadid, blocks):
+    payload = http_json("POST", BASE_URL + "/rest/2.0/xpan/file", params={
+        "access_token": access_token(cred), "method": "create",
+    }, data={
+        "path": remote_path,
+        "size": str(size),
+        "isdir": "0",
+        "uploadid": uploadid,
+        "block_list": json.dumps(blocks),
+        "rtype": "3",
+    })
+    if payload.get("errno") not in (0, None):
+        raise CloudError("创建文件失败（errno=%s）" % payload.get("errno"))

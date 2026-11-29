@@ -199,3 +199,19 @@ export interface CloudListing {
   items: CloudFile[]
   next_marker: string
 }
+
+/** 上传任务：把「文件管理」里已下好的文件传回网盘 */
+export interface UploadJob {
+  id: string
+  path: string
+  name: string
+  size: number
+  sent: number
+  percent: number
+  remote_dir: string
+  account_id: number
+  provider: string
+  status: 'uploading' | 'done' | 'failed' | 'cancelled'
+  error: string
+  started_at: number
+}
