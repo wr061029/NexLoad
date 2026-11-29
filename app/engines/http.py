@@ -56,6 +56,17 @@ class DownloadCancelled(DownloadError):
     """被用户暂停或取消。已完成的块会保留，可以接着续。"""
 
 
+class _LinkExpired(Exception):
+    """内部信号：直链过期了（网盘常见），需要换一条新链接再试。
+
+    它不是用户可见的错误 —— 能刷新就继续下，刷新不了才会变成 DownloadError。
+    """
+
+    def __init__(self, status):
+        super().__init__("直链已失效（HTTP %d）" % status)
+        self.status = status
+
+
 def _check_cancel(cancel_event):
     if cancel_event is not None and cancel_event.is_set():
         raise DownloadCancelled("已取消")
@@ -478,7 +489,64 @@ def _single(fetch_url, target, total, insecure, progress, cancel_event=None,
 
 # ------------------------------------------------------------------ 分块
 
-def _fetch_block(session, url, part_path, start, end, insecure, retries,
+# 直链失效常见的返回码。网盘（阿里云盘、115 等）的下载链接有有效期，
+# 大文件下到一半过期是常态，不是异常。
+EXPIRED_STATUSES = (401, 403, 410)
+
+
+class LinkSource:
+    """下载链接的持有者，支持"过期后换一条新的"。
+
+    网盘直链有有效期，而离线下载一个大文件可能跑几小时，中途必然过期。
+    朴素做法是让每个线程各自重试，结果是一堆线程同时撞 403、同时去刷新。
+    这里用代数（generation）解决：谁先刷新成功，其它线程发现代数变了就直接
+    用新链接，不会重复请求刷新接口。
+    """
+
+    def __init__(self, url, refresh=None):
+        self._url = url
+        self._refresh = refresh
+        self._generation = 0
+        self._lock = threading.Lock()
+        self._refreshes = 0
+
+    def get(self):
+        with self._lock:
+            return self._url
+
+    def generation(self):
+        with self._lock:
+            return self._generation
+
+    def can_refresh(self):
+        return self._refresh is not None
+
+    @property
+    def refreshes(self):
+        with self._lock:
+            return self._refreshes
+
+    def refresh(self, seen_generation):
+        """换一条新链接。别人已经换过了就直接用新的，避免重复请求。
+
+        返回 (新链接, 是否真的刷新了)。
+        """
+        with self._lock:
+            if self._generation != seen_generation:
+                return self._url, False
+            if self._refresh is None:
+                return self._url, False
+
+            new_url = self._refresh()
+            if new_url:
+                self._url = new_url
+                self._generation += 1
+                self._refreshes += 1
+                return new_url, True
+            return self._url, False
+
+
+def _fetch_block(session, link, part_path, start, end, insecure, retries,
                  progress, cancel_event=None):
     """下一块。支持块内续传：文件里已经有的字节不再重下。
 
@@ -499,9 +567,14 @@ def _fetch_block(session, url, part_path, start, end, insecure, retries,
         try:
             _check_cancel(cancel_event)
 
-            resp = _get(url, "%d-%d" % (start + offset, end),
+            generation = link.generation()
+            resp = _get(link.get(), "%d-%d" % (start + offset, end),
                         insecure=insecure, session=session)
             try:
+                if resp.status_code in EXPIRED_STATUSES and link.can_refresh():
+                    # 直链过期：换个新链接立刻重试，不算一次失败掉落
+                    raise _LinkExpired(resp.status_code)
+
                 if resp.status_code != 206:
                     # 这是最关键的一道防线：服务器忽略了 Range 就会回 200，
                     # 读下去会把整个文件当成一块追加进来，最后合并出成倍的垃圾。
@@ -526,6 +599,16 @@ def _fetch_block(session, url, part_path, start, end, insecure, retries,
                 raise DownloadError("块长度不符: %d != %d" % (offset, expected))
             return
 
+        except _LinkExpired as exc:
+            new_url, refreshed = link.refresh(generation)
+            if not refreshed:
+                # 刷新失败：真没辙了，按普通错误处理（可能是凭据失效/文件被删）
+                last_error = "直链已失效（HTTP %d），刷新失败" % exc.status
+                if attempt >= max(1, retries):
+                    break
+                time.sleep(min(7, 2 ** attempt))
+            # 刷新成功则立刻重试，不 sleep
+
         except DownloadCancelled:
             raise
 
@@ -539,7 +622,7 @@ def _fetch_block(session, url, part_path, start, end, insecure, retries,
                         % (start, end, retries, last_error))
 
 
-def _run_blocks(url, parts, blocks, todo, threads, insecure,
+def _run_blocks(link, parts, blocks, todo, threads, insecure,
                 progress, retries, cancel_event=None):
     """动态分配块：谁先空下来谁领下一块，避免某个慢块拖死一整条线程。
 
@@ -565,7 +648,7 @@ def _run_blocks(url, parts, blocks, todo, threads, insecure,
                     return
                 start, end = blocks[index]
                 try:
-                    _fetch_block(session, url, parts[index], start, end,
+                    _fetch_block(session, link, parts[index], start, end,
                                  insecure, retries, progress, cancel_event)
                 except Exception:
                     stop.set()
@@ -613,7 +696,7 @@ def _merge(parts, target, total):
 
 def _segmented(fetch_url, target, total, threads, block_mb, name, info,
                resume, insecure, on_progress, retries, log, cancel_event=None,
-               work_dir=None):
+               work_dir=None, link=None):
     block = plan_block_size(total, threads, block_mb)
     blocks = make_blocks(total, block)
 
@@ -645,11 +728,14 @@ def _segmented(fetch_url, target, total, threads, block_mb, name, info,
 
     if todo:
         log("split   %d 块 x %s" % (len(blocks), human(block)))
+        source = link or LinkSource(fetch_url)
         try:
-            _run_blocks(fetch_url, parts, blocks, todo, threads,
+            _run_blocks(source, parts, blocks, todo, threads,
                         insecure, progress, retries, cancel_event)
         finally:
             progress.finish()
+        if source.refreshes:
+            log("link    下载过程中刷新了 %d 次直链" % source.refreshes)
     else:
         log("split   全部块已完成，直接合并")
 
@@ -669,8 +755,11 @@ def _segmented(fetch_url, target, total, threads, block_mb, name, info,
 def download_file(url, dest_dir=None, threads=None, block_mb=None, resume=True,
                   force=False, insecure=False, on_progress=None, retries=None,
                   mirrors=None, log=None, cancel_event=None, on_source=None,
-                  on_target=None, cache_dir=None):
+                  on_target=None, cache_dir=None, refresh_url=None):
     """下载一个 URL 到 dest_dir，返回结果 dict。
+
+    refresh_url: 可选回调，返回一条新的直链。网盘（阿里云盘/115）的链接会
+    过期，大文件下到一半失效时靠它续命；普通 HTTP 传 None 即可，行为不变。
 
     抛出 DownloadError 表示失败；调用方负责决定是否重试整个任务。
     """
@@ -730,10 +819,11 @@ def download_file(url, dest_dir=None, threads=None, block_mb=None, resume=True,
     os.makedirs(work_dir, exist_ok=True)
 
     can_split = info["range"] and total >= 2 * MIN_BLOCK and threads > 1
+    link = LinkSource(fetch_url, refresh_url)
     if can_split:
         _segmented(fetch_url, target, total, threads, block_mb, name, info,
                    resume, insecure, on_progress, retries, log, cancel_event,
-                   work_dir=work_dir)
+                   work_dir=work_dir, link=link)
     else:
         if not info["range"]:
             log("plan    单流（服务器不支持 Range）")
@@ -743,6 +833,10 @@ def download_file(url, dest_dir=None, threads=None, block_mb=None, resume=True,
             log("plan    单流（文件太小，不值得切块）")
         progress = _Progress(total, 0, on_progress)
         try:
+            if refresh_url is not None:
+                # 单流不支持续传：链接一过期就只能从头来，所以提前说明白，
+                # 别让用户以为是网络抖动。
+                log("plan    单流（直链模式下无法中途换链接，断线需重下）")
             _single(fetch_url, target, total, insecure, progress, cancel_event,
                     work_dir=work_dir)
         finally:

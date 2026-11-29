@@ -72,6 +72,15 @@ class Task(Base):
     seeds = Column(Integer, nullable=False, default=0)
     uploaded = Column(BigInteger, nullable=False, default=0)
 
+    # ---- 网盘专用字段 ----
+    # 用哪个网盘账号（cloud_accounts.id）。为空表示普通 HTTP/BT 任务。
+    cloud_account_id = Column(Integer, nullable=True, index=True)
+    # 网盘里的文件 id。下载时靠它重新解析直链，
+    # 所以绝不能把直链存进 source_url —— 那个明天就失效了。
+    cloud_file_id = Column(Text, nullable=False, default="")
+    # 给人看的网盘路径，例如 /我的资源/电影/xxx.mkv
+    cloud_path = Column(Text, nullable=False, default="")
+
     created_at = Column(DateTime, server_default=_now())
     updated_at = Column(DateTime, server_default=_now(), onupdate=_now())
     started_at = Column(DateTime, nullable=True)
@@ -158,4 +167,29 @@ class Session(Base):
     last_seen = Column(DateTime, server_default=_now())
     expires_at = Column(DateTime, nullable=True)
     ip = Column(String(64), nullable=False, default="")
+    user_agent = Column(Text, nullable=False, default="")
+
+
+class CloudAccount(Base):
+    """一个网盘账号。
+
+    凭据以 JSON 存（阿里云盘：refresh_token；百度：access/refresh token），
+    **不存明文密码** —— 这些网盘都不需要密码，只要有 token 就能下载。
+    """
+
+    __tablename__ = "cloud_accounts"
+
+    id = Column(Integer, primary_key=True)
+    # aliyun / baidu
+    provider = Column(String(16), nullable=False, index=True)
+    # 用户自己起的名字，多账号时区分（"我的阿里云盘"）
+    name = Column(String(64), nullable=False, default="")
+    # 凭据 JSON，见 app/cloud/*.py 里各 provider 的字段说明
+    credential = Column(Text, nullable=False, default="{}")
+    # 最近一次校验是否可用（空字符串=没校验过，ok=正常，其它=错误原因）
+    status = Column(String(32), nullable=False, default="")
+    # 最近使用/校验时间，用于界面显示"上次同步：…"
+    checked_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=_now())
+    updated_at = Column(DateTime, server_default=_now(), onupdate=_now())
     user_agent = Column(String(255), nullable=False, default="")
