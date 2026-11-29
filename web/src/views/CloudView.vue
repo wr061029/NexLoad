@@ -52,11 +52,6 @@ async function load() {
   }
 }
 
-function providerMark(provider: string): string {
-  if (provider === 'webdav') return '⇄'
-  return '☁'
-}
-
 function accountsOf(provider: string) {
   return accounts.value.filter((a) => a.provider === provider)
 }
@@ -176,10 +171,6 @@ function statusText(account: CloudAccount): string {
     <div class="setting-hint" style="margin-bottom: 14px">
       绑定网盘账号后，可以直接把网盘里的文件拉到这台机器上慢慢下。
       任务会出现在「下载任务」里，和普通下载一样能暂停、取消。
-      <br />
-      推荐走 <strong>WebDAV / ALIST</strong>：先在
-      <a href="https://alist.nn.ci" target="_blank" rel="noreferrer">ALIST</a>
-      里挂好网盘，再把它的 WebDAV 地址填进来。这样 NexLoad 不需要内置任何网盘的逆向接口。
     </div>
 
     <!-- 服务商卡片 -->
@@ -191,7 +182,7 @@ function statusText(account: CloudAccount): string {
         :class="{ active: activeAccount?.provider === provider.provider }"
       >
         <div class="cloud-card-head">
-          <span class="cloud-mark">{{ providerMark(provider.provider) }}</span>
+          <span class="cloud-mark">{{ provider.provider === 'aliyun' ? '☁' : '☁' }}</span>
           <div class="cloud-title">
             <strong>{{ provider.label }}</strong>
             <span class="cloud-count">

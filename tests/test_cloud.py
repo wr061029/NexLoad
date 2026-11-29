@@ -161,10 +161,10 @@ def test_http_error_becomes_cloud_error(fake_cloud):
 
 # ---------------------------------------------------------------- 注册表
 
-def test_catalog_lists_providers():
+def test_catalog_lists_both_providers():
     items = catalog()
     ids = [item["provider"] for item in items]
-    assert ids == ["aliyun", "baidu", "webdav"]
+    assert ids == ["aliyun", "baidu"]
     for item in items:
         assert item["label"]
         assert item["fields"], "每个网盘都要声明绑定时需要哪些字段"

@@ -41,19 +41,10 @@ class Scheduler:
         # 一个小文件任务饿死。
         # 网盘单独一组：并发拉满是封号的高危动作，而且离线下载本来就慢，
         # 稳比快重要。默认只给 2 个槽。
-        #
-        # 网盘协议列表直接从适配器注册表取 —— 以前是手工写死的，
-        # 加 WebDAV 时忘了同步，任务就永远停在 queued。
-        try:
-            from app.cloud import PROVIDERS as CLOUD_PROVIDERS
-            cloud_protocols = tuple(CLOUD_PROVIDERS)
-        except Exception:
-            cloud_protocols = ("aliyun", "baidu", "webdav")
-
         groups = (
             ("pull", ("http", "https", "ftp", "sftp"), get_int("max_tasks_http", 2)),
             ("push", ("bt", "magnet"), get_int("max_tasks_bt", 2)),
-            ("cloud", cloud_protocols, get_int("max_tasks_cloud", 2)),
+            ("cloud", ("aliyun", "baidu"), get_int("max_tasks_cloud", 2)),
         )
         for kind, protocols, cap in groups:
             free = max(1, cap) - int(counts.get(kind, 0))
