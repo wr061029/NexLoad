@@ -219,4 +219,122 @@ describe('FilesView', () => {
 
     expect(wrapper.find('.batch-bar').exists()).toBe(false)
   })
+
+  /* ------------------------------ 搜索与排序 ------------------------------ */
+
+  function threeFiles() {
+    return listing({
+      items: [
+        { name: 'movie', path: 'movie', is_dir: true, size: 0, mtime: 1_700_000_000 },
+        { name: 'big.iso', path: 'big.iso', is_dir: false, size: 3000, mtime: 1_700_000_100 },
+        { name: 'small.iso', path: 'small.iso', is_dir: false, size: 100, mtime: 1_700_000_050 },
+      ],
+    })
+  }
+
+  async function toggleSort(wrapper: ReturnType<typeof mountView>, label: string) {
+    const button = wrapper.findAll('.th-sort').find((b) => b.text().includes(label))
+    await button!.trigger('click')
+    await flushPromises()
+  }
+
+  it('搜索只保留匹配项', async () => {
+    mocks.listFiles.mockResolvedValue(threeFiles())
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.toolbar-search input').setValue('iso')
+    await flushPromises()
+
+    const names = wrapper.findAll('.file-row').map((r) => r.text())
+    expect(names).toHaveLength(2)
+    expect(names.join()).toContain('big.iso')
+    expect(names.join()).not.toContain('movie')
+    expect(wrapper.text()).toContain('筛选出 2 / 3')
+  })
+
+  it('搜索无结果时给出提示并能清除', async () => {
+    mocks.listFiles.mockResolvedValue(threeFiles())
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.toolbar-search input').setValue('zzz')
+    await flushPromises()
+
+    expect(wrapper.find('.file-row').exists()).toBe(false)
+    expect(wrapper.text()).toContain('没有匹配')
+
+    await wrapper.find('.link-button').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.file-row')).toHaveLength(3)
+  })
+
+  it('按大小排序：默认降序，再点一次升序', async () => {
+    mocks.listFiles.mockResolvedValue(threeFiles())
+    const wrapper = mountView()
+    await flushPromises()
+
+    await toggleSort(wrapper, '大小')
+    let names = wrapper.findAll('.file-row').map((r) => r.text())
+    // 目录恒在前；文件按大小从大到小
+    expect(names[0]).toContain('movie')
+    expect(names[1]).toContain('big.iso')
+    expect(names[2]).toContain('small.iso')
+
+    await toggleSort(wrapper, '大小')
+    names = wrapper.findAll('.file-row').map((r) => r.text())
+    expect(names[1]).toContain('small.iso')
+    expect(names[2]).toContain('big.iso')
+  })
+
+  it('按修改时间排序', async () => {
+    mocks.listFiles.mockResolvedValue(threeFiles())
+    const wrapper = mountView()
+    await flushPromises()
+
+    await toggleSort(wrapper, '修改时间')
+    const names = wrapper.findAll('.file-row').map((r) => r.text())
+    // 默认降序：最新的在前
+    expect(names[1]).toContain('big.iso')
+    expect(names[2]).toContain('small.iso')
+  })
+
+  it('搜索状态下全选只选可见项，不会误删看不见的文件', async () => {
+    mocks.listFiles.mockResolvedValue(threeFiles())
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.toolbar-search input').setValue('iso')
+    await flushPromises()
+
+    await wrapper.find('.table-head input[type="checkbox"]').setValue(true)
+    await flushPromises()
+
+    expect(wrapper.find('.batch-bar').text()).toContain('已选 2 项')
+
+    const button = wrapper.findAll('button').find((b) => b.text().includes('批量删除'))
+    await button!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.deleteFile).toHaveBeenCalledTimes(2)
+    expect(mocks.deleteFile).not.toHaveBeenCalledWith('movie', true)
+  })
+
+  it('换目录会清掉搜索词', async () => {
+    mocks.listFiles.mockResolvedValue(threeFiles())
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 搜 movie，此时列表里只剩那个目录，才能点「打开」
+    await wrapper.find('.toolbar-search input').setValue('movie')
+    await flushPromises()
+
+    mocks.listFiles.mockResolvedValue(listing({ path: 'movie', items: [], count: 0 }))
+    const openButton = wrapper.findAll('.file-row')[0].findAll('button').find((b) => b.text().includes('打开'))
+    await openButton!.trigger('click')
+    await flushPromises()
+
+    const input = wrapper.find('.toolbar-search input').element as HTMLInputElement
+    expect(input.value).toBe('')
+  })
 })

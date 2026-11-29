@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Back, Delete, Download, FolderOpened, Refresh } from '@element-plus/icons-vue'
+import { Back, Delete, Download, FolderOpened, Refresh, Search } from '@element-plus/icons-vue'
 
 import { api, ApiError } from '../api'
 import { formatBytes } from '../taskui'
@@ -15,20 +15,67 @@ const data = ref<FileListing | null>(null)
 const currentPath = ref('')
 const selected = ref<Set<string>>(new Set())
 
+// 搜索与排序只作用于当前目录（数据已经全在内存里，不需要问后端）
+const query = ref('')
+type SortKey = 'name' | 'size' | 'mtime'
+const sortKey = ref<SortKey>('name')
+const sortDir = ref<'asc' | 'desc'>('asc')
+
 // 右键菜单
 const menu = reactive({ visible: false, x: 0, y: 0, item: null as FileItem | null })
 
 const items = computed(() => data.value?.items ?? [])
-const cache = computed(() => data.value?.cache ?? { size: 0, files: 0 })
+const cache = computed(() => data.value?.cache ?? { files: 0, size: 0 })
+
+/** 过滤 + 排序后的行。目录永远排在文件前面，组内再按所选字段排。 */
+const visibleItems = computed(() => {
+  const keyword = query.value.trim().toLowerCase()
+  const filtered = keyword
+    ? items.value.filter((i) => i.name.toLowerCase().includes(keyword))
+    : items.value
+
+  const factor = sortDir.value === 'asc' ? 1 : -1
+  return [...filtered].sort((a, b) => {
+    if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1
+    if (sortKey.value === 'name') {
+      return a.name.localeCompare(b.name, 'zh-Hans-CN') * factor
+    }
+    if (sortKey.value === 'size') return (a.size - b.size) * factor
+    return (a.mtime - b.mtime) * factor
+  })
+})
 
 const selectedItems = computed(() => items.value.filter((i) => selected.value.has(i.path)))
 const selectedSize = computed(() => selectedItems.value.reduce((sum, i) => sum + i.size, 0))
+
+// 选中但被搜索过滤掉的数量：批量操作前要让用户知道，否则会"删得比看到的多"
+const hiddenSelected = computed(() => {
+  const visible = new Set(visibleItems.value.map((i) => i.path))
+  return selectedItems.value.filter((i) => !visible.has(i.path)).length
+})
+
+// 全选只针对当前可见的行
 const allSelected = computed(
-  () => items.value.length > 0 && selected.value.size === items.value.length,
+  () => visibleItems.value.length > 0 && visibleItems.value.every((i) => selected.value.has(i.path)),
 )
 const someSelected = computed(
-  () => selected.value.size > 0 && selected.value.size < items.value.length,
+  () => visibleItems.value.some((i) => selected.value.has(i.path)) && !allSelected.value,
 )
+
+function toggleSort(key: SortKey) {
+  if (sortKey.value === key) {
+    sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
+    return
+  }
+  sortKey.value = key
+  // 名称默认升序，大小/时间默认降序（先看最大、最新的）
+  sortDir.value = key === 'name' ? 'asc' : 'desc'
+}
+
+function sortArrow(key: SortKey): string {
+  if (sortKey.value !== key) return ''
+  return sortDir.value === 'asc' ? '↑' : '↓'
+}
 
 /** 面包屑："" → 根，其余按 / 拆开 */
 const crumbs = computed(() => {
@@ -60,6 +107,8 @@ async function load(path: string) {
     currentPath.value = data.value.path
     // 换目录后旧的选中项已经不在了，清掉免得误删
     selected.value = new Set()
+    // 搜索词也不该跨目录带着走，否则换个目录就"什么都没有"
+    query.value = ''
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       router.push({ name: 'login' })
@@ -110,7 +159,15 @@ function toggleOne(item: FileItem) {
 }
 
 function toggleAll() {
-  selected.value = allSelected.value ? new Set() : new Set(items.value.map((i) => i.path))
+  // 只对当前可见的行生效：搜索状态下"全选"如果连看不见的也选上，
+  // 后面的批量删除就会删掉用户没看到的东西。
+  const next = new Set(selected.value)
+  if (allSelected.value) {
+    for (const item of visibleItems.value) next.delete(item.path)
+  } else {
+    for (const item of visibleItems.value) next.add(item.path)
+  }
+  selected.value = next
 }
 
 function clearSelection() {
@@ -166,9 +223,13 @@ async function removeSelected() {
   const list = selectedItems.value
   if (!list.length) return
 
+  const hiddenNote = hiddenSelected.value
+    ? `（其中 ${hiddenSelected.value} 项被搜索过滤掉了，不在当前列表里）`
+    : ''
+
   try {
     await ElMessageBox.confirm(
-      `确定删除选中的 ${list.length} 项（共 ${formatBytes(selectedSize.value)}）？` +
+      `确定删除选中的 ${list.length} 项（共 ${formatBytes(selectedSize.value)}）${hiddenNote}？` +
         '服务器上的数据会直接消失，无法恢复。',
       '批量删除',
       { type: 'warning', confirmButtonText: '全部删除', cancelButtonText: '取消' },
@@ -256,7 +317,24 @@ function formatTime(epoch: number): string {
       </nav>
       <span class="spacer" />
       <span class="setting-hint" style="margin: 0">
-        当前目录 {{ items.length }} 项 · {{ formatBytes(data?.size ?? 0) }}
+        <template v-if="query.trim()">
+          筛选出 {{ visibleItems.length }} / {{ items.length }} 项 · {{ formatBytes(data?.size ?? 0) }}
+        </template>
+        <template v-else>
+          当前目录 {{ items.length }} 项 · {{ formatBytes(data?.size ?? 0) }}
+        </template>
+      </span>
+    </div>
+
+    <div class="toolbar">
+      <label class="search-box toolbar-search">
+        <el-icon><Search /></el-icon>
+        <input v-model="query" placeholder="搜索当前目录的文件名…" />
+      </label>
+      <el-button v-if="query" text @click="query = ''">清除</el-button>
+      <span class="spacer" />
+      <span v-if="hiddenSelected" class="setting-hint" style="margin: 0; color: var(--amber)">
+        选中项里有 {{ hiddenSelected }} 项被搜索过滤掉了
       </span>
     </div>
 
@@ -285,6 +363,9 @@ function formatTime(epoch: number): string {
       <div v-else-if="!items.length" class="empty">
         这个目录是空的。去「下载任务」添加一个任务，下完的文件会出现在这里。
       </div>
+      <div v-else-if="!visibleItems.length" class="empty">
+        没有匹配「{{ query }}」的文件。<button class="link-button" @click="query = ''">清除搜索</button>
+      </div>
 
       <div v-else class="table file-table">
         <div class="table-head">
@@ -293,14 +374,20 @@ function formatTime(epoch: number): string {
             :indeterminate="someSelected"
             @change="toggleAll"
           />
-          <span>名称</span>
-          <span>大小</span>
-          <span>修改时间</span>
+          <button class="th-sort" @click="toggleSort('name')">
+            名称 <span class="sort-arrow">{{ sortArrow('name') }}</span>
+          </button>
+          <button class="th-sort" @click="toggleSort('size')">
+            大小 <span class="sort-arrow">{{ sortArrow('size') }}</span>
+          </button>
+          <button class="th-sort" @click="toggleSort('mtime')">
+            修改时间 <span class="sort-arrow">{{ sortArrow('mtime') }}</span>
+          </button>
           <span style="text-align: right">操作</span>
         </div>
 
         <div
-          v-for="item in items"
+          v-for="item in visibleItems"
           :key="item.path"
           class="task-row file-row"
           :class="{ picked: selected.has(item.path) }"

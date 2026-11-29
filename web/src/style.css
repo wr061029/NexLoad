@@ -1703,6 +1703,40 @@ html.dark {
   font-weight: 600;
 }
 
+/* 可排序的表头 */
+.th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.th-sort:hover {
+  color: var(--text);
+}
+
+.sort-arrow {
+  color: var(--primary);
+  font-size: 11px;
+}
+
+.link-button {
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  text-decoration: underline;
+}
+
 /* 面包屑 */
 .crumbs {
   display: flex;
