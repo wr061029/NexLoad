@@ -9,15 +9,23 @@
 
 import os
 import shutil
+import time
+import uuid
+import zipfile
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
+from app.common.paths import free_space
 from app.core import settings_store as store
 from app.engines.http import CACHE_DIRNAME
 
 router = APIRouter(prefix="/api/files", tags=["files"])
+
+# 打包下载的上限。超过就拒绝：临时 ZIP 要占一份和原文件一样大的空间
+MAX_ARCHIVE_BYTES = 32 * 1024 * 1024 * 1024
 
 # 列表里不显示的目录（缓存、隐藏文件）
 HIDDEN_DIRS = {CACHE_DIRNAME}
@@ -189,3 +197,98 @@ def clean_cache():
         shutil.rmtree(cache, ignore_errors=True)
 
     return {"ok": True, "removed": before}
+
+
+def _collect_archive_entries(targets):
+    """把选中的路径展开成 (磁盘路径, 包内路径) 列表。
+
+    目录会递归展开并保留相对结构；单个文件用文件名当包内路径
+    （否则下载一个文件，包里会带着一长串目录）。
+    """
+    root = _root()
+    entries = []
+    single = len(targets) == 1
+
+    for target in targets:
+        if target.is_dir():
+            for current, _dirs, names in os.walk(target):
+                for name in names:
+                    full = Path(current) / name
+                    try:
+                        arc = full.relative_to(root).as_posix()
+                    except ValueError:
+                        continue
+                    entries.append((full, arc))
+        else:
+            arc = target.name if single else _rel(target)
+            entries.append((target, arc))
+    return entries
+
+
+@router.get("/archive")
+def archive(path: list[str] = Query(default=[])):
+    """把选中的多个文件/目录打成一个 ZIP 发回去。
+
+    实现取舍：先写到磁盘再流式发出，而不是边压边发。
+    原因是标准库的 zipfile 不支持真正的流式写入（要自己拼 ZIP 结构），
+    而打一个几十 GB 的包在内存里做等于直接把进程打死。
+    代价是需要一份和原文件等大的临时空间 —— 所以有上限，也会先查磁盘。
+    """
+    if not path:
+        raise HTTPException(status_code=400, detail="没有选择任何文件")
+
+    targets = []
+    for rel in path:
+        target = _resolve(rel)
+        if not target.exists():
+            raise HTTPException(status_code=404, detail="%s 不存在" % rel)
+        targets.append(target)
+
+    entries = _collect_archive_entries(targets)
+    if not entries:
+        raise HTTPException(status_code=400, detail="选中的目录里没有文件")
+
+    total = 0
+    for full, _arc in entries:
+        try:
+            total += full.stat().st_size
+        except OSError:
+            continue
+
+    if total > MAX_ARCHIVE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="选中的文件共 %.1f GB，超过打包上限 %.0f GB"
+                   % (total / 1024 ** 3, MAX_ARCHIVE_BYTES / 1024 ** 3))
+
+    cache = _cache_dir() / "archive"
+    cache.mkdir(parents=True, exist_ok=True)
+
+    # 临时包要一份和原文件等大的空间，先看看够不够
+    available = free_space(str(cache))
+    if available < total * 1.05:
+        raise HTTPException(
+            status_code=507,
+            detail="磁盘空间不足：打包需要约 %.1f GB，可用 %.1f GB"
+                   % (total / 1024 ** 3, available / 1024 ** 3))
+
+    tmp = cache / ("%s.zip" % uuid.uuid4().hex)
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
+            for full, arc in entries:
+                try:
+                    zf.write(full, arc)
+                except OSError as exc:
+                    raise HTTPException(
+                        status_code=500, detail="写入压缩包失败：%s" % exc)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    return FileResponse(
+        str(tmp),
+        media_type="application/zip",
+        filename="nexload-%s.zip" % stamp,
+        background=BackgroundTask(tmp.unlink, missing_ok=True),
+    )

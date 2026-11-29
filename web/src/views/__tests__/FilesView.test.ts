@@ -7,6 +7,9 @@ const mocks = vi.hoisted(() => ({
   deleteFile: vi.fn(),
   cleanCache: vi.fn(),
   fileRawUrl: vi.fn((path: string) => '/api/files/raw?path=' + encodeURIComponent(path)),
+  archiveUrl: vi.fn(
+    (paths: string[]) => '/api/files/archive?' + paths.map((p) => 'path=' + encodeURIComponent(p)).join('&'),
+  ),
 }))
 
 vi.mock('../../api', () => ({
@@ -18,6 +21,7 @@ vi.mock('../../api', () => ({
     deleteFile: mocks.deleteFile,
     cleanCache: mocks.cleanCache,
     fileRawUrl: mocks.fileRawUrl,
+    archiveUrl: mocks.archiveUrl,
   },
 }))
 
@@ -135,5 +139,84 @@ describe('FilesView', () => {
     await downloadButton!.trigger('click')
 
     expect(mocks.fileRawUrl).toHaveBeenCalledWith('a.iso')
+  })
+
+  /* ------------------------------ 批量操作 ------------------------------ */
+
+  it('勾选后出现批量操作条并统计数量与大小', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('.batch-bar').exists()).toBe(false)
+
+    await wrapper.findAll('.file-row')[1].find('input[type="checkbox"]').setValue(true)
+    await flushPromises()
+
+    const bar = wrapper.find('.batch-bar')
+    expect(bar.exists()).toBe(true)
+    expect(bar.text()).toContain('已选 1 项')
+    expect(bar.text()).toContain('2.0 KB')
+  })
+
+  it('打包下载会请求 archive 接口并带上所有选中路径', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 选中目录和文件各一个
+    await wrapper.findAll('.file-row')[0].find('input[type="checkbox"]').setValue(true)
+    await wrapper.findAll('.file-row')[1].find('input[type="checkbox"]').setValue(true)
+    await flushPromises()
+
+    const button = wrapper.findAll('button').find((b) => b.text().includes('打包下载'))
+    await button!.trigger('click')
+
+    expect(mocks.archiveUrl).toHaveBeenCalledWith(['movie', 'a.iso'])
+  })
+
+  it('全选与取消选择', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const headerCheckbox = wrapper.find('.table-head input[type="checkbox"]')
+    await headerCheckbox.setValue(true)
+    await flushPromises()
+    expect(wrapper.find('.batch-bar').text()).toContain('已选 2 项')
+
+    const clear = wrapper.findAll('button').find((b) => b.text().includes('取消选择'))
+    await clear!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.batch-bar').exists()).toBe(false)
+  })
+
+  it('批量删除会对每个选中项调用删除接口', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.findAll('.file-row')[0].find('input[type="checkbox"]').setValue(true)
+    await wrapper.findAll('.file-row')[1].find('input[type="checkbox"]').setValue(true)
+    await flushPromises()
+
+    const button = wrapper.findAll('button').find((b) => b.text().includes('批量删除'))
+    await button!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.deleteFile).toHaveBeenCalledWith('movie', true)
+    expect(mocks.deleteFile).toHaveBeenCalledWith('a.iso', false)
+  })
+
+  it('全选后换目录会清空选择，避免误删', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('.table-head input[type="checkbox"]').setValue(true)
+    await flushPromises()
+    expect(wrapper.find('.batch-bar').exists()).toBe(true)
+
+    mocks.listFiles.mockResolvedValue(listing({ path: 'movie', items: [], count: 0 }))
+    const openButton = wrapper.findAll('.file-row')[0].findAll('button').find((b) => b.text().includes('打开'))
+    await openButton!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.batch-bar').exists()).toBe(false)
   })
 })

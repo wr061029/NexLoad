@@ -152,4 +152,9 @@ export const api = {
 
   /** 下载到本机：直接让浏览器去拿，不用 JS 中转（大文件才不会被内存吃掉） */
   fileRawUrl: (path: string) => '/api/files/raw?path=' + encodeURIComponent(path),
+
+  /** 批量打包下载：多个 path 参数，后端打成一个 ZIP */
+  archiveUrl: (paths: string[]) =>
+    '/api/files/archive?' +
+    paths.map((p) => 'path=' + encodeURIComponent(p)).join('&'),
 }

@@ -13,12 +13,22 @@ const router = useRouter()
 const loading = ref(true)
 const data = ref<FileListing | null>(null)
 const currentPath = ref('')
+const selected = ref<Set<string>>(new Set())
 
 // 右键菜单
 const menu = reactive({ visible: false, x: 0, y: 0, item: null as FileItem | null })
 
 const items = computed(() => data.value?.items ?? [])
 const cache = computed(() => data.value?.cache ?? { size: 0, files: 0 })
+
+const selectedItems = computed(() => items.value.filter((i) => selected.value.has(i.path)))
+const selectedSize = computed(() => selectedItems.value.reduce((sum, i) => sum + i.size, 0))
+const allSelected = computed(
+  () => items.value.length > 0 && selected.value.size === items.value.length,
+)
+const someSelected = computed(
+  () => selected.value.size > 0 && selected.value.size < items.value.length,
+)
 
 /** 面包屑："" → 根，其余按 / 拆开 */
 const crumbs = computed(() => {
@@ -48,6 +58,8 @@ async function load(path: string) {
   try {
     data.value = await api.listFiles(path)
     currentPath.value = data.value.path
+    // 换目录后旧的选中项已经不在了，清掉免得误删
+    selected.value = new Set()
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       router.push({ name: 'login' })
@@ -64,7 +76,6 @@ function open(item: FileItem) {
     load(item.path)
     return
   }
-  // 双击文件 = 下载到本机
   download(item)
 }
 
@@ -81,7 +92,6 @@ function hideMenu() {
 function openMenu(event: MouseEvent, item: FileItem) {
   event.preventDefault()
   event.stopPropagation()
-  // 菜单宽 168px、高约 96px，贴着浏览器边缘时往里收
   const width = 168
   const height = 96
   menu.x = Math.min(event.clientX, window.innerWidth - width - 8)
@@ -90,19 +100,53 @@ function openMenu(event: MouseEvent, item: FileItem) {
   menu.visible = true
 }
 
-function download(item: FileItem) {
-  if (item.is_dir) {
-    ElMessage.info('文件夹暂不支持打包下载')
-    return
-  }
-  // 直接让浏览器去请求，不经过 JS 中转：大文件不会把页面内存吃掉
+/* ---------------------------------------------------------------- 选择 */
+
+function toggleOne(item: FileItem) {
+  const next = new Set(selected.value)
+  if (next.has(item.path)) next.delete(item.path)
+  else next.add(item.path)
+  selected.value = next
+}
+
+function toggleAll() {
+  selected.value = allSelected.value ? new Set() : new Set(items.value.map((i) => i.path))
+}
+
+function clearSelection() {
+  selected.value = new Set()
+}
+
+/* ---------------------------------------------------------------- 下载 */
+
+function triggerDownload(url: string) {
   const link = document.createElement('a')
-  link.href = api.fileRawUrl(item.path)
-  link.download = item.name
+  link.href = url
   document.body.appendChild(link)
   link.click()
   link.remove()
 }
+
+function download(item: FileItem) {
+  if (item.is_dir) {
+    ElMessage.info('单个文件夹请用「打包下载」，或选中后打包')
+    return
+  }
+  triggerDownload(api.fileRawUrl(item.path))
+}
+
+function downloadArchive(list: FileItem[]) {
+  if (!list.length) return
+  triggerDownload(api.archiveUrl(list.map((i) => i.path)))
+}
+
+function downloadSelected() {
+  if (!selectedItems.value.length) return
+  downloadArchive(selectedItems.value)
+  ElMessage.success(`正在打包 ${selectedItems.value.length} 项，浏览器会开始下载`)
+}
+
+/* ---------------------------------------------------------------- 删除 */
 
 async function remove(item: FileItem) {
   const what = item.is_dir ? `文件夹「${item.name}」及里面所有文件` : `文件「${item.name}」`
@@ -115,16 +159,53 @@ async function remove(item: FileItem) {
   } catch {
     return
   }
+  await deleteMany([item], false)
+}
+
+async function removeSelected() {
+  const list = selectedItems.value
+  if (!list.length) return
 
   try {
-    const result = await api.deleteFile(item.path, item.is_dir)
-    data.value = data.value ? { ...data.value, cache: result.cache } : data.value
-    await load(currentPath.value)
+    await ElMessageBox.confirm(
+      `确定删除选中的 ${list.length} 项（共 ${formatBytes(selectedSize.value)}）？` +
+        '服务器上的数据会直接消失，无法恢复。',
+      '批量删除',
+      { type: 'warning', confirmButtonText: '全部删除', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  await deleteMany(list, true)
+}
+
+async function deleteMany(list: FileItem[], silent: boolean) {
+  let ok = 0
+  const failed: string[] = []
+
+  for (const item of list) {
+    try {
+      await api.deleteFile(item.path, item.is_dir)
+      ok += 1
+    } catch (e) {
+      failed.push(`${item.name}: ${e instanceof Error ? e.message : '失败'}`)
+    }
+  }
+
+  await load(currentPath.value)
+
+  if (failed.length) {
+    ElMessage.error(
+      ok ? `成功 ${ok} 项，失败 ${failed.length} 项：${failed[0]}` : failed[0],
+    )
+  } else if (!silent) {
     ElMessage.success('已删除')
-  } catch (e) {
-    ElMessage.error(e instanceof Error ? e.message : '删除失败')
+  } else {
+    ElMessage.success(`已删除 ${ok} 项`)
   }
 }
+
+/* ---------------------------------------------------------------- 缓存 */
 
 async function cleanCache() {
   try {
@@ -179,6 +260,19 @@ function formatTime(epoch: number): string {
       </span>
     </div>
 
+    <!-- 批量操作条 -->
+    <div v-if="selected.size" class="batch-bar">
+      <span class="batch-count">已选 {{ selected.size }} 项 · {{ formatBytes(selectedSize) }}</span>
+      <span class="spacer" />
+      <el-button size="small" type="primary" :icon="Download" @click="downloadSelected">
+        打包下载 ZIP
+      </el-button>
+      <el-button size="small" type="danger" :icon="Delete" @click="removeSelected">
+        批量删除
+      </el-button>
+      <el-button size="small" text @click="clearSelection">取消选择</el-button>
+    </div>
+
     <div v-if="cache.files" class="cache-bar">
       <span class="cache-icon">◔</span>
       <span>分片缓存 {{ formatBytes(cache.size) }}（{{ cache.files }} 个文件，未完成下载的临时数据）</span>
@@ -194,6 +288,11 @@ function formatTime(epoch: number): string {
 
       <div v-else class="table file-table">
         <div class="table-head">
+          <el-checkbox
+            :model-value="allSelected"
+            :indeterminate="someSelected"
+            @change="toggleAll"
+          />
           <span>名称</span>
           <span>大小</span>
           <span>修改时间</span>
@@ -204,9 +303,16 @@ function formatTime(epoch: number): string {
           v-for="item in items"
           :key="item.path"
           class="task-row file-row"
+          :class="{ picked: selected.has(item.path) }"
           @dblclick="open(item)"
           @contextmenu="openMenu($event, item)"
         >
+          <el-checkbox
+            :model-value="selected.has(item.path)"
+            @change="toggleOne(item)"
+            @click.stop
+          />
+
           <span class="cell-name">
             <span class="file-badge" :class="{ bt: item.is_dir }">
               {{ item.is_dir ? '▣' : '▤' }}
@@ -232,7 +338,7 @@ function formatTime(epoch: number): string {
       </div>
 
       <div class="setting-hint" style="margin-top: 12px">
-        双击文件可直接下载到本机；在文件上点右键也有菜单。服务器上的文件：{{ data?.root || '—' }}
+        双击文件下载到本机；勾选多项后可打包成 ZIP。服务器目录：{{ data?.root || '—' }}
       </div>
     </section>
 
@@ -246,8 +352,11 @@ function formatTime(epoch: number): string {
       <button class="context-item" @click="download(menu.item!); hideMenu()">
         <span>⤓</span> 下载到本机
       </button>
-      <button class="context-item" @click="load(menu.item!.path); hideMenu()" v-if="menu.item.is_dir">
+      <button class="context-item" v-if="menu.item.is_dir" @click="load(menu.item!.path); hideMenu()">
         <span>▣</span> 打开文件夹
+      </button>
+      <button class="context-item" @click="downloadArchive([menu.item!]); hideMenu()">
+        <span>⧉</span> 打包下载
       </button>
       <button class="context-item danger" @click="remove(menu.item!); hideMenu()">
         <span>✕</span> 删除

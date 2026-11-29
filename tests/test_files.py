@@ -177,3 +177,86 @@ def test_clean_cache(client, tmp_path):
     assert r.json()["removed"]["files"] == 1
     assert not (root / ".cache").exists()
     assert (root / "a.iso").exists()
+
+
+# ---------------------------------------------------------------- 批量打包
+
+def read_zip(content):
+    import io
+    import zipfile
+
+    with zipfile.ZipFile(io.BytesIO(content)) as zf:
+        return {name: zf.read(name) for name in zf.namelist()}
+
+
+def test_archive_multiple_files(client, tmp_path):
+    root = make_files(tmp_path, "a.iso", "b.zip")
+    (root / "a.iso").write_bytes(b"AAA")
+    (root / "b.zip").write_bytes(b"BBB")
+    login(client)
+
+    r = client.get("/api/files/archive", params=[("path", "a.iso"), ("path", "b.zip")])
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/zip"
+
+    files = read_zip(r.content)
+    assert files["a.iso"] == b"AAA"
+    assert files["b.zip"] == b"BBB"
+
+
+def test_archive_single_file_has_no_directory_noise(client, tmp_path):
+    root = make_files(tmp_path, "sub/deep/a.iso")
+    (root / "sub" / "deep" / "a.iso").write_bytes(b"X")
+    login(client)
+
+    r = client.get("/api/files/archive", params={"path": "sub/deep/a.iso"})
+    assert r.status_code == 200
+    assert list(read_zip(r.content)) == ["a.iso"]
+
+
+def test_archive_directory_keeps_structure(client, tmp_path):
+    root = make_files(tmp_path, "movie/c.mkv", "movie/sub/d.srt")
+    (root / "movie" / "c.mkv").write_bytes(b"C")
+    (root / "movie" / "sub" / "d.srt").write_bytes(b"D")
+    login(client)
+
+    r = client.get("/api/files/archive", params={"path": "movie"})
+    assert r.status_code == 200
+    files = read_zip(r.content)
+    assert set(files) == {"movie/c.mkv", "movie/sub/d.srt"}
+
+
+def test_archive_requires_selection(client, tmp_path):
+    make_files(tmp_path, "a.iso")
+    login(client)
+    assert client.get("/api/files/archive").status_code == 400
+
+
+def test_archive_missing_file(client, tmp_path):
+    make_files(tmp_path, "a.iso")
+    login(client)
+    assert client.get("/api/files/archive", params={"path": "nope.bin"}).status_code == 404
+
+
+def test_archive_rejects_escaping_path(client, tmp_path):
+    make_files(tmp_path, "a.iso")
+    outside = Path(tmp_path) / "secret.txt"
+    outside.write_text("机密", encoding="utf-8")
+
+    login(client)
+    for bad in ("../secret.txt", "C:/Windows/win.ini", "/etc/passwd"):
+        r = client.get("/api/files/archive", params={"path": bad})
+        assert r.status_code == 400, bad
+
+
+def test_archive_temp_file_is_cleaned_up(client, tmp_path):
+    root = make_files(tmp_path, "a.iso")
+    (root / "a.iso").write_bytes(b"A")
+    login(client)
+
+    r = client.get("/api/files/archive", params={"path": "a.iso"})
+    assert r.status_code == 200
+
+    archive_dir = root / ".cache" / "archive"
+    leftovers = list(archive_dir.glob("*.zip")) if archive_dir.is_dir() else []
+    assert leftovers == [], "临时压缩包没有被清理：%s" % leftovers

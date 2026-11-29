@@ -1669,15 +1669,38 @@ html.dark {
 
 /* ------------------------------------------------------------------ 文件管理 */
 
-/* 文件表只四列：名称 / 大小 / 修改时间 / 操作 */
+/* 文件表：勾选 + 名称 / 大小 / 修改时间 / 操作 */
 .file-table .table-head,
 .file-table .file-row {
-  grid-template-columns: minmax(0, 1fr) 100px 150px 190px;
+  grid-template-columns: 30px minmax(0, 1fr) 100px 150px 190px;
 }
 
 .file-row {
   cursor: default;
   user-select: none;
+}
+
+.file-row.picked {
+  background: rgba(59, 140, 255, 0.1);
+}
+
+/* 批量操作条 */
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(59, 140, 255, 0.12);
+  border: 1px solid rgba(59, 140, 255, 0.35);
+  animation: rise 0.2s ease both;
+}
+
+.batch-count {
+  font-size: 13px;
+  color: var(--text);
+  font-weight: 600;
 }
 
 /* 面包屑 */
