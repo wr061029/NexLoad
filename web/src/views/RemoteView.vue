@@ -65,6 +65,11 @@ function protocolLabel(protocol: string) {
   return protocol === 'sftp' ? 'SFTP' : 'FTP'
 }
 
+/** 圆形图标里的标记，和主页统计卡一个风格 */
+function protocolMark(protocol: string) {
+  return protocol === 'sftp' ? '⇅' : '⇄'
+}
+
 function statusText(server: RemoteServer) {
   if (server.status === 'ok') return `在线 · ${server.last_latency}ms`
   if (server.status === 'failed') return '连接失败'
@@ -407,27 +412,30 @@ const selectedFile = ref('')
       >
         <div class="remote-card-main">
           <div class="remote-card-head">
-            <span class="proto-badge" :class="server.protocol">
-              {{ protocolLabel(server.protocol) }}
+            <span class="server-icon" :class="server.protocol">
+              {{ protocolMark(server.protocol) }}
             </span>
-            <span class="remote-name">{{ server.name }}</span>
-            <span
-              class="status-dot"
-              :class="server.status"
-              :title="server.last_error || statusText(server)"
-            />
+            <div class="server-titles">
+              <div class="remote-name">{{ server.name }}</div>
+              <div class="remote-addr">{{ server.host }}:{{ server.port }}</div>
+            </div>
           </div>
 
-          <div class="remote-addr">{{ server.host }}:{{ server.port }}</div>
-
-          <div class="remote-meta">
-            <span>{{ statusText(server) }}</span>
-            <span v-if="server.username">· {{ server.username }}</span>
-            <span v-if="server.tls">· FTPS</span>
+          <div class="server-state">
+            <span class="status-pill" :class="server.status">
+              <span class="status-dot" :class="server.status" />
+              {{ statusText(server) }}
+            </span>
+            <span class="proto-tag">{{ protocolLabel(server.protocol) }}</span>
+            <span v-if="server.tls" class="proto-tag">FTPS</span>
+            <span class="state-extra">{{ server.username }}</span>
           </div>
 
           <div v-if="server.status === 'failed' && server.last_error" class="remote-error">
             {{ server.last_error }}
+          </div>
+          <div v-else class="remote-ok-hint">
+            {{ openId === server.id ? '文件列表已展开' : '点右侧箭头浏览文件' }}
           </div>
 
           <div class="remote-actions">
@@ -446,6 +454,7 @@ const selectedFile = ref('')
           @click="toggle(server)"
         >
           <span class="chevron" :class="{ open: openId === server.id }">›</span>
+          <span class="drawer-label">{{ openId === server.id ? '收起' : '文件' }}</span>
         </button>
       </div>
 
@@ -643,84 +652,87 @@ const selectedFile = ref('')
 
 .remote-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 14px;
-  align-items: start;
+  /* 卡片给足宽度：一排两三个，信息不用挤成一列 */
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 16px;
+  /* stretch：同一排卡片等高，配合按钮的 margin-top:auto 让按钮横向对齐 */
+  align-items: stretch;
 }
 
+/* 外观对齐主页的统计卡：面板底色 + 圆角 + 阴影 */
 .remote-card {
   position: relative;
   display: flex;
+  min-height: 176px;
+  background: var(--bg-panel);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--card);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
 }
 
 .remote-card:hover {
-  border-color: rgba(59, 140, 255, 0.5);
+  border-color: rgba(59, 140, 255, 0.45);
+  transform: translateY(-1px);
 }
 
 .remote-card.open {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent) inset;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary), var(--shadow);
 }
 
 .remote-card-main {
   flex: 1;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 12px;
 }
 
 .remote-card-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  min-width: 0;
 }
 
-.proto-badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: rgba(59, 140, 255, 0.18);
-  color: #7fb4ff;
+/* 44px 圆形图标，和主页统计卡一样的规格 */
+.server-icon {
+  flex: 0 0 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 20px;
+  background: rgba(59, 140, 255, 0.16);
+  color: var(--primary);
 }
 
-.proto-badge.sftp {
-  background: rgba(140, 90, 255, 0.18);
+.server-icon.sftp {
+  background: rgba(140, 90, 255, 0.16);
   color: #b79cff;
 }
 
+.server-titles {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
 .remote-name {
+  font-size: 16px;
   font-weight: 600;
+  line-height: 1.2;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-left: auto;
-  background: #6b7280;
-}
-
-.status-dot.ok {
-  background: #3ddc84;
-  box-shadow: 0 0 6px rgba(61, 220, 132, 0.7);
-}
-
-.status-dot.failed {
-  background: #ff6b6b;
-}
-
 .remote-addr {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-dim);
   font-family: ui-monospace, monospace;
   overflow: hidden;
@@ -728,17 +740,73 @@ const selectedFile = ref('')
   white-space: nowrap;
 }
 
-.remote-meta {
-  font-size: 12px;
-  color: var(--text-dim);
+.server-state {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
   flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(107, 114, 128, 0.18);
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.status-pill.ok {
+  background: rgba(47, 211, 155, 0.14);
+  color: var(--green);
+}
+
+.status-pill.failed {
+  background: rgba(255, 107, 107, 0.14);
+  color: #ff8f8f;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #6b7280;
+}
+
+.status-dot.ok {
+  background: var(--green);
+  box-shadow: 0 0 6px rgba(47, 211, 155, 0.8);
+}
+
+.status-dot.failed {
+  background: #ff6b6b;
+}
+
+.proto-tag {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+
+.state-extra {
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 40%;
 }
 
 .remote-error {
   font-size: 12px;
   color: #ff8f8f;
+  line-height: 1.5;
   overflow: hidden;
   text-overflow: ellipsis;
   display: -webkit-box;
@@ -746,32 +814,53 @@ const selectedFile = ref('')
   -webkit-box-orient: vertical;
 }
 
+.remote-ok-hint {
+  font-size: 12px;
+  color: var(--text-dim);
+  opacity: 0.75;
+}
+
+/* 四个按钮等宽平铺：永远一行，左边对齐 */
 .remote-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 4px;
-  flex-wrap: wrap;
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.remote-actions :deep(.el-button) {
+  width: 100%;
+  margin: 0;
 }
 
 .drawer-toggle {
-  width: 34px;
+  flex: 0 0 54px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   border: none;
   border-left: 1px solid var(--border);
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
-  border-radius: 0 14px 14px 0;
   transition: background 0.15s, color 0.15s;
 }
 
 .drawer-toggle:hover {
-  background: rgba(59, 140, 255, 0.12);
+  background: rgba(59, 140, 255, 0.1);
   color: var(--text);
+}
+
+.drawer-label {
+  font-size: 10px;
+  letter-spacing: 0.08em;
 }
 
 .chevron {
   display: inline-block;
-  font-size: 20px;
+  font-size: 22px;
   line-height: 1;
   transition: transform 0.25s ease;
 }
