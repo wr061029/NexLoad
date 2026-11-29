@@ -23,14 +23,26 @@ const router = createRouter({
 })
 
 /**
- * 路由守卫：除登录页外，先问一次后端「我登录了吗」。
- * 不做本地 token 缓存 —— 会话在后端，前端存一份只会两边不一致。
+ * 路由守卫：除登录页外，先确认「我登录了吗」。
  *
- * 必须有超时：这个请求一旦挂住（网络半死、代理吞包……），
- * 首屏导航就永远不完成，用户看到的是"卡在启动屏"，而且控制台一条错误都没有。
- * 挂住就当失败处理，退回登录页，总比白屏强。
+ * 以前每次点导航都要往后端问一次，实测本机就要 90~120ms，点一下页面先卡
+ * 一百多毫秒才轮到加载数据 —— 这是"点一下要等几秒"里最冤枉的一段。
+ *
+ * 现在把结果缓存 60 秒：登录态在后端，60 秒的误差换来每次切页零等待。
+ * 真过期了也不怕 —— 任何接口返回 401 时都会调 resetAuthCache() 并跳回登录页。
+ *
+ * 必须有超时：这个请求一旦挂住（网络半死、代理吞包……），首屏导航就永远
+ * 不完成，用户看到的是"卡在启动屏"，而且控制台一条错误都没有。
  */
 const STATUS_TIMEOUT = 4000
+const AUTH_TTL = 60_000
+
+let authCache: { ok: boolean; at: number } | null = null
+
+/** 登出、或任一接口报 401 时调用，让下一次导航重新问后端。 */
+export function resetAuthCache() {
+  authCache = null
+}
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([
@@ -41,12 +53,26 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   ])
 }
 
+async function ensureAuthenticated(): Promise<boolean> {
+  if (authCache && Date.now() - authCache.at < AUTH_TTL) {
+    return authCache.ok
+  }
+  const status = await withTimeout(api.status(), STATUS_TIMEOUT)
+  authCache = { ok: status.authenticated, at: Date.now() }
+  return status.authenticated
+}
+
+// 任何接口报 401 都把缓存作废：这样"会话被踢掉"能立刻在下次导航被发现，
+// 又不用每次切页都往后端问一次。
+if (typeof window !== 'undefined') {
+  window.addEventListener('nexload:unauthorized', resetAuthCache)
+}
+
 router.beforeEach(async (to) => {
   if (to.meta.public === true) return true
 
   try {
-    const status = await withTimeout(api.status(), STATUS_TIMEOUT)
-    if (!status.authenticated) {
+    if (!(await ensureAuthenticated())) {
       return { name: 'login', query: { next: to.fullPath } }
     }
   } catch {

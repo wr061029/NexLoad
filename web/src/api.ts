@@ -40,6 +40,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!res.ok) {
+    // 会话过期/被踢掉：通知路由层把"已登录"缓存作废，下次导航重新问后端。
+    // 用事件而不是 import router，避免 api ↔ router 循环依赖。
+    if (res.status === 401 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('nexload:unauthorized'))
+    }
     const detail =
       (data && typeof data === 'object' && 'detail' in data
         ? String((data as Record<string, unknown>).detail)

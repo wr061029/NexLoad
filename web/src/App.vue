@@ -6,6 +6,7 @@ import { SwitchButton } from '@element-plus/icons-vue'
 import { api } from './api'
 import defaultWallpaper from './assets/wallpaper.jpg'
 import settingsIcon from './assets/settings-icon.png'
+import { resetAuthCache } from './router'
 import { state } from './store'
 import { loadTheme, resetTheme, theme } from './theme'
 import { connectProgress, disconnectProgress } from './ws'
@@ -56,6 +57,7 @@ async function logout() {
   disconnectProgress()
   state.tasks = []
   resetTheme()
+  resetAuthCache()
   router.push({ name: 'login' })
 }
 </script>

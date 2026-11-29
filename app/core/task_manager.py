@@ -81,6 +81,10 @@ class TaskManager:
 
             repo.update_task(task_id, **fields)
             repo.log_event(task_id, "%s -> %s" % (task.status, new_status))
+            # 总览接口有 1 秒缓存，任务状态变了要立刻作废，
+            # 否则刚点"暂停"，仪表盘上的计数还会慢半拍。
+            from app.api import overview as overview_api
+            overview_api.reset_overview_cache()
             return new_status
 
     # ---------------------------------------------------------------- 创建

@@ -1,11 +1,19 @@
 """WebSocket 进度推送。
 
-方案 B：引擎线程往 registry 里写，这里的 async 循环每 300ms 读一次，
-有变化就推。不用 asyncio.run_coroutine_threadsafe，也就不需要跨线程调度。
-
 关键约束：uvicorn 必须 --workers 1。
 多 worker 时客户端可能连到 A，而任务跑在 B 上，进度永远收不到 ——
 这是这个架构唯一的硬性限制，写在 Dockerfile 和 README 里。
+
+为什么是"一个广播器 + 多个接收者"，而不是每个连接各自轮询：
+
+之前每个连接跑一个 `while True: await asyncio.to_thread(_build_snapshot)`。
+实测发现只要挂上一个连接，普通接口的中位延迟就从 1.9ms 涨到 90ms，
+而且客户端不再读数据（标签页切到后台被节流）之后，
+`send_json` 会一直等着，这个协程永远不退出 —— 关掉的页面还在后台
+每 300ms 查一次库，几个僵死连接就能把整个服务拖慢。
+
+现在：只有一个后台任务负责构建快照（带缓存）并广播，
+连接本身只做两件事：注册自己、等断开。发送带超时，发不出去就踢掉。
 """
 
 import asyncio
@@ -20,15 +28,14 @@ from app.security import sessions
 
 router = APIRouter()
 
-# 快照缓存。
-#
-# 每个 WebSocket 连接都自己 build 一次快照，就是每个连接每 300ms 查一次库。
-# 开三个标签页 = 3 倍查询；关掉页面时 TCP 半开，连接还会存活一阵 —— 实测
-# 几个僵死连接就能把 /api/overview 拖到 1.2 秒。
-# 同一时刻所有连接看到的内容本来就该一样，缓存 250ms 把它们合并成一次查询。
+# 快照缓存：同一时刻所有连接看到的内容本来就该一样
 SNAPSHOT_TTL = 0.25
 _snapshot = {"at": 0.0, "data": None}
 _snapshot_lock = threading.Lock()
+
+# 广播间隔与单次发送超时
+TICK = 0.3
+SEND_TIMEOUT = 2.0
 
 
 def _build_snapshot():
@@ -75,6 +82,54 @@ def _collect_snapshot():
     return {"type": "tasks", "ts": int(time.time()), "items": items}
 
 
+class _Hub:
+    """所有连接的集合 + 唯一的广播任务。"""
+
+    def __init__(self):
+        self.clients = set()
+        self.task = None
+        self.lock = threading.Lock()
+
+    async def broadcast_loop(self):
+        last = None
+        while True:
+            try:
+                if self.clients:
+                    payload = await asyncio.to_thread(_build_snapshot)
+                    if payload != last:
+                        await self._send_all(payload)
+                        last = payload
+                else:
+                    # 没人连着就把缓存作废，下次有人连上时立刻拿到新数据
+                    last = None
+                await asyncio.sleep(TICK)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                await asyncio.sleep(TICK)
+
+    async def _send_all(self, payload):
+        for ws in list(self.clients):
+            try:
+                await asyncio.wait_for(ws.send_json(payload), timeout=SEND_TIMEOUT)
+            except Exception:
+                # 发送失败/超时：这个连接已经坏了（页面关了、标签页睡着了），
+                # 直接踢掉，别让它继续占着广播时间
+                self.clients.discard(ws)
+                try:
+                    await ws.close(code=1011)
+                except Exception:
+                    pass
+
+    def add(self, ws):
+        self.clients.add(ws)
+        if self.task is None or self.task.done():
+            self.task = asyncio.create_task(self.broadcast_loop())
+
+
+_hub = _Hub()
+
+
 @router.websocket("/ws")
 async def ws_progress(websocket: WebSocket):
     token = websocket.cookies.get(sessions.COOKIE_NAME) or \
@@ -85,16 +140,15 @@ async def ws_progress(websocket: WebSocket):
         return
 
     await websocket.accept()
+    _hub.add(websocket)
 
-    last = None
     try:
+        # 这里只等断开。收到的消息一律忽略（当前没有客户端指令）
         while True:
-            payload = await asyncio.to_thread(_build_snapshot)
-            if payload != last:
-                await websocket.send_json(payload)
-                last = payload
-            await asyncio.sleep(0.3)
+            await websocket.receive_text()
     except WebSocketDisconnect:
         pass
     except Exception:
         pass
+    finally:
+        _hub.clients.discard(websocket)

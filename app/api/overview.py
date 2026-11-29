@@ -14,6 +14,7 @@
 import os
 import platform
 import shutil
+import threading
 import time
 
 import psutil
@@ -25,6 +26,12 @@ from app.db import session as dbsession
 from app.db.models import Task
 
 router = APIRouter(prefix="/api/overview", tags=["overview"])
+
+# 总览接口结果的缓存时长。仪表盘上的数字不需要逐毫秒精确，
+# 但每 5 秒被拉一次、每次要算 100ms 以上，稳住这点延迟很值。
+OVERVIEW_TTL = 1.0
+_overview_cache = {"at": 0.0, "window": None, "data": None}
+_overview_lock = threading.Lock()
 
 # psutil 的 cpu_percent(interval=None) 返回的是"上次调用以来"的占用，
 # 第一次调用永远是 0。这里在导入时先打一次底，前端第一次拿到的才是真值。
@@ -144,6 +151,9 @@ def _read_system():
 # 系统信息快照，由采样线程刷新；请求只读缓存，不阻塞、不抢锁
 _system_cache = {}
 
+# BT 统计快照，同样由采样线程刷新（stats() 实测要 80~90ms）
+_bt_cache = {"stats": None}
+
 
 def _system():
     return dict(_system_cache)
@@ -157,23 +167,32 @@ def _refresh_system():
 
 
 def _bt_stats():
-    """BT 侧的可选信息。没启用 BT 时返回 None，前端就不显示这一块。"""
-    from app.core.task_manager import manager
+    """BT 侧的可选信息。没启用 BT 时返回 None，前端就不显示这一块。
 
+    这里只读缓存：`manager.bt().stats()` 实测要 80~90ms，而这个接口
+    每 5 秒被总览页拉一次，放在请求路径上等于每次都在等它。
+    真正的刷新由采样线程做（见 _refresh_bt）。
+    """
+    return _bt_cache["stats"]
+
+
+def _refresh_bt():
+    """把 BT 统计挪到采样线程里算，请求时直接读。"""
     try:
-        if manager._bt is None:
-            return None
-        return manager.bt().stats()
+        from app.core.task_manager import manager
+
+        _bt_cache["stats"] = None if manager._bt is None else manager.bt().stats()
     except Exception:
-        return None
+        _bt_cache["stats"] = None
 
 
 def sample_speed():
     """给 metrics 采样线程用：返回 (下载 B/s, 上传 B/s)。"""
     from app.core.task_manager import manager
 
-    # 顺手刷新系统信息缓存，请求时就只剩读字典了
+    # 顺手刷新系统信息与 BT 统计，请求时就只剩读字典了
     _refresh_system()
+    _refresh_bt()
 
     try:
         upload = manager.upload_rate()
@@ -203,6 +222,15 @@ def reset_sampler_state():
     _sampler_started = False
 
 
+def reset_overview_cache():
+    """任务状态一变就调一下，保证计数不会因为缓存而滞后。
+
+    缓存只用来合并"同一秒内的重复轮询"，不该让用户看到过期的任务数。
+    """
+    with _overview_lock:
+        _overview_cache.update(at=0.0, window=None, data=None)
+
+
 @router.get("")
 def overview(window: str = Query("1h")):
     if window not in WINDOWS:
@@ -214,12 +242,21 @@ def overview(window: str = Query("1h")):
     # 测试套件里几十次启停把它拖成了几分钟。
     ensure_sampler()
 
+    # 总览页每 5 秒拉一次，但仪表盘上的数字本来就不是逐毫秒变化的。
+    # 缓存 1 秒：多开几个标签页、或者连着点页面时，不会每次都重算一遍。
+    now = time.time()
+    with _overview_lock:
+        cached = _overview_cache["data"]
+        if (cached is not None and _overview_cache["window"] == window
+                and now - _overview_cache["at"] < OVERVIEW_TTL):
+            return cached
+
     from app.core.settings_store import get as get_setting
 
     download_dir = get_setting("download_dir")
     live = _live_speed()
 
-    return {
+    data = {
         "counts": _counts(),
         "speed": {
             # 采样间隔内算出来的，跟 WebSocket 推的瞬时值会有出入，属于正常
@@ -237,3 +274,7 @@ def overview(window: str = Query("1h")):
         "timestamp": int(time.time()),
         "pid": os.getpid(),
     }
+
+    with _overview_lock:
+        _overview_cache.update(at=time.time(), window=window, data=data)
+    return data
