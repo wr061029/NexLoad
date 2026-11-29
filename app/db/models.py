@@ -1,4 +1,4 @@
-"""数据库表定义。
+﻿"""数据库表定义。
 
 任务 -> 文件 是一对多（为将来 BT 一个种子多个文件准备）。
 HTTP 任务永远只有一行 task_files。
@@ -173,16 +173,16 @@ class Session(Base):
 class CloudAccount(Base):
     """一个网盘账号。
 
-    凭据以 JSON 存（阿里云盘：refresh_token；百度：access/refresh token），
+    凭据以 JSON 存（115：cookie；百度：app_key + refresh_token），
     **不存明文密码** —— 这些网盘都不需要密码，只要有 token 就能下载。
     """
 
     __tablename__ = "cloud_accounts"
 
     id = Column(Integer, primary_key=True)
-    # aliyun / baidu
+    # baidu / p115
     provider = Column(String(16), nullable=False, index=True)
-    # 用户自己起的名字，多账号时区分（"我的阿里云盘"）
+    # 用户自己起的名字，多账号时区分（"我的 115"）
     name = Column(String(64), nullable=False, default="")
     # 凭据 JSON，见 app/cloud/*.py 里各 provider 的字段说明
     credential = Column(Text, nullable=False, default="{}")

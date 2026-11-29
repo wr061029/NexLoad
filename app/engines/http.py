@@ -1,4 +1,4 @@
-"""HTTP 下载引擎：探测 -> 规划 -> 分块/单流 -> 合并 -> 校验。
+﻿"""HTTP 下载引擎：探测 -> 规划 -> 分块/单流 -> 合并 -> 校验。
 
 这一层不关心"任务""数据库""界面"，只负责一件事：
     把一个 URL 变成一个内容正确的本地文件，并且中断后能接着下。
@@ -501,7 +501,7 @@ def _single(fetch_url, target, total, insecure, progress, cancel_event=None,
 
 # ------------------------------------------------------------------ 分块
 
-# 直链失效常见的返回码。网盘（阿里云盘、115 等）的下载链接有有效期，
+# 直链失效常见的返回码。网盘（115、百度等）的下载链接有有效期，
 # 大文件下到一半过期是常态，不是异常。
 EXPIRED_STATUSES = (401, 403, 410)
 
@@ -771,7 +771,7 @@ def download_file(url, dest_dir=None, threads=None, block_mb=None, resume=True,
                   headers=None):
     """下载一个 URL 到 dest_dir，返回结果 dict。
 
-    refresh_url: 可选回调，返回一条新的直链。网盘（阿里云盘/115）的链接会
+    refresh_url: 可选回调，返回一条新的直链。网盘（115/百度）的链接会
     过期，大文件下到一半失效时靠它续命；普通 HTTP 传 None 即可，行为不变。
 
     抛出 DownloadError 表示失败；调用方负责决定是否重试整个任务。

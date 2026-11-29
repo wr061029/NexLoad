@@ -1,4 +1,4 @@
-"""网盘接口：服务商列表、账号绑定、列文件、建任务。
+﻿"""网盘接口：服务商列表、账号绑定、列文件、建任务。
 
 三条规矩：
 1. **凭据永不原样返回**。列表里 AppSecret / refresh_token 一律打码，
@@ -194,7 +194,7 @@ def delete_account(account_id: int):
 
 @router.get("/accounts/{account_id}/files")
 def list_files(account_id: int, path: str = Query("root"), marker: str = Query("")):
-    """列目录。path 的语义各网盘不同（阿里云盘是 file_id，百度是绝对路径）。"""
+    """列目录。path 的语义各网盘不同（115 是 pickcode/cid，百度是绝对路径）。"""
     account = _load_account(account_id)
     module = get_provider(account.provider)
 
