@@ -132,16 +132,18 @@ function contrast(a: string, b: string): number {
 /**
  * 从一个参考色推导整套色阶。
  *
- * 规则都是为了"深色界面上好看、字看得清"：
- * - 主色：保留色相，饱和度拉高，亮度压到 58% 附近。
- *   淡色直接当主色会发白，按钮上的字根本看不清。
- * - 柔和色：主色 14% 透明，用于选中背景、图标底。
- * - 搭配色：色相 +32°（同家族相邻色），比主色亮一点。
- *   用在次级强调上，和主色是一个家族，不会打架。
+ * 要做的是"整套换色"，不只是强调色。参考图的图例里本来就分三块：
+ *   主题色 / 页面·卡片·内嵌 / 链接与图标
+ * 所以这里除了主色，还要把**底色、边框、文字**都按同一个色相推出来。
  *
- * 最后还有一道保险：淡蓝色系（天蓝、湖蓝）即使压到 58% 亮度，
- * 白字对比度也只有 2.3 左右，按钮上看不清 —— 所以这里会继续压暗，
- * 直到白字对比度达标为止。
+ * 推导规则：
+ * - 主色：保留色相，饱和度拉高，亮度压到 58% 附近。
+ *   淡色直接当主色会发白，按钮上的白字看不清。之后还会继续压暗，
+ *   直到白字对比度过线（淡蓝色系会多压几档）。
+ * - 搭配色：色相 +32°（同家族相邻色），比主色亮一点，用于次级强调。
+ * - 底色：同一个色相、低饱和、低亮度。深色界面靠这个"染上"主题色，
+ *   而不是把背景调亮 —— 亮背景配白字就没法看了。
+ * - 文字：接近白，但带一点点色相，这样和底色是同一个家族，不显脏。
  */
 function derive(hex: string) {
   const [r, g, b] = hexToRgb(hex)
@@ -161,8 +163,35 @@ function derive(hex: string) {
   const accent = hslToHex(h + 32 / 360, Math.min(0.9, primarySat * 0.92), primaryLight + 0.1)
   const soft = hslToHex(h, Math.min(1, primarySat * 0.6), 0.86)
 
+  // 底色：色相跟着走，但饱和度和亮度都很低，保证还是"深色界面"
+  const surfaceSat = Math.min(0.5, Math.max(0.16, s * 0.55))
+  const surface = (light: number) => hslToHex(h, surfaceSat, light)
+
+  // 边框：淡淡的同色相高光
+  const borderRgb = hexToRgb(hslToHex(h, Math.min(0.55, surfaceSat + 0.1), 0.66)).join(', ')
+
   const [pr, pg, pb] = hexToRgb(primary)
-  return { primary, accent, soft, rgb: `${pr}, ${pg}, ${pb}` }
+  return {
+    primary,
+    accent,
+    soft,
+    rgb: `${pr}, ${pg}, ${pb}`,
+
+    // 页面 / 卡片 / 内嵌 / 悬停
+    bgSidebar: surface(0.075),
+    bgPage: surface(0.1),
+    bgPanel: surface(0.13),
+    bgPanel2: surface(0.16),
+    bgHover: surface(0.185),
+
+    // 边框
+    borderRgb,
+
+    // 文字：同色相的近白 / 中灰 / 暗灰
+    text: hslToHex(h, 0.35, 0.94),
+    textDim: hslToHex(h, 0.25, 0.64),
+    textFaint: hslToHex(h, 0.22, 0.47),
+  }
 }
 
 /** 推导结果给测试和预览用 */
@@ -177,10 +206,31 @@ export function applyColorTheme(id: string): void {
   const ramp = derive(picked.hex)
 
   const root = document.documentElement
-  root.style.setProperty('--primary', ramp.primary)
-  root.style.setProperty('--primary-rgb', ramp.rgb)
-  root.style.setProperty('--primary-soft', `rgba(${ramp.rgb}, 0.14)`)
-  root.style.setProperty('--accent', ramp.accent)
+  const set = (name: string, value: string) => root.style.setProperty(name, value)
+
+  // 强调色（按钮、进度条、选中态、链接、图标）
+  set('--primary', ramp.primary)
+  set('--primary-rgb', ramp.rgb)
+  set('--primary-soft', `rgba(${ramp.rgb}, 0.14)`)
+  set('--accent', ramp.accent)
+
+  // 页面 / 卡片 / 内嵌 / 悬停：整个界面的底色跟着色相走
+  set('--bg-sidebar', ramp.bgSidebar)
+  set('--bg-page', ramp.bgPage)
+  set('--bg-panel', ramp.bgPanel)
+  set('--bg-panel-2', ramp.bgPanel2)
+  set('--bg-hover', ramp.bgHover)
+  set('--bg-sidebar-rgb', hexToRgb(ramp.bgSidebar).join(', '))
+
+  // 边框
+  set('--border-rgb', ramp.borderRgb)
+  set('--border', `rgba(${ramp.borderRgb}, 0.13)`)
+  set('--border-strong', `rgba(${ramp.borderRgb}, 0.24)`)
+
+  // 文字
+  set('--text', ramp.text)
+  set('--text-dim', ramp.textDim)
+  set('--text-faint', ramp.textFaint)
 
   theme.color = picked.id
 }

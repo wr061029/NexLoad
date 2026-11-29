@@ -291,8 +291,8 @@ const hiddenCount = computed(() => Math.max(0, ongoing.value.length - MAX_PROGRE
           <svg class="chart-svg" viewBox="0 0 1000 160" preserveAspectRatio="none">
             <defs>
               <linearGradient id="areaFill" x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0%" stop-color="#3b8cff" stop-opacity="0.32" />
-                <stop offset="100%" stop-color="#3b8cff" stop-opacity="0.02" />
+                <stop offset="0%" stop-color="var(--primary)" stop-opacity="0.32" />
+                <stop offset="100%" stop-color="var(--primary)" stop-opacity="0.02" />
               </linearGradient>
             </defs>
             <g class="grid-lines">
