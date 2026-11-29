@@ -2022,3 +2022,10 @@ html.dark {
   white-space: nowrap;
   max-width: 46%;
 }
+
+/* 邮件：服务器 / 端口 / 加密方式 并排 */
+.mail-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}

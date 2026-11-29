@@ -118,6 +118,12 @@ export const api = {
       body: JSON.stringify({ values }),
     }),
 
+  /** 立刻发一封测试邮件，结果里带失败原因 */
+  testMail: () =>
+    request<{ ok: boolean; error?: string; to?: string }>('/api/settings/mail/test', {
+      method: 'POST',
+    }),
+
   testMirror: (prefix: string) =>
     request<MirrorTestResult>('/api/settings/mirrors/test', {
       method: 'POST',

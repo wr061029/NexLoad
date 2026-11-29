@@ -20,6 +20,7 @@ vi.mock('../../api', () => ({
     listThemeImages: vi.fn(),
     uploadThemeImage: vi.fn(),
     deleteThemeImage: vi.fn(),
+    testMail: vi.fn(),
   },
 }))
 
@@ -340,5 +341,42 @@ describe('SettingsView', () => {
     }
     // 旧的单一 max_tasks 不应该再出现，否则后端会当成未知字段
     expect(payload).not.toHaveProperty('max_tasks')
+  })
+
+  /* ------------------------------ 邮件提醒 ------------------------------ */
+
+  it('邮件区块默认收起，打开开关后出现字段', async () => {
+    // 默认关闭：只有开关，没有 SMTP 字段
+    const off = mountView()
+    await flushPromises()
+    expect(off.findAll('h3').map((h) => h.text())).toContain('邮件提醒')
+    expect(off.text()).not.toContain('SMTP 服务器')
+
+    // 打开后：字段出现
+    mocked.getSettings.mockImplementation(async () => ({
+      ...structuredClone(SETTINGS),
+      mail_enabled: true,
+    }))
+    const on = mountView()
+    await flushPromises()
+
+    expect(on.text()).toContain('SMTP 服务器')
+    expect(on.text()).toContain('授权码')
+    expect(on.text()).toContain('收件人')
+  })
+
+  it('保存时带上邮件相关字段', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const button = wrapper.findAll('button').find((b) => b.text().includes('保存'))
+    await button!.trigger('click')
+    await flushPromises()
+
+    const payload = mocked.putSettings.mock.calls[0][0] as Record<string, unknown>
+    for (const key of ['mail_enabled', 'mail_host', 'mail_security',
+                       'mail_to', 'mail_batch_window']) {
+      expect(payload).toHaveProperty(key)
+    }
   })
 })

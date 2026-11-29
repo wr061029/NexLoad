@@ -15,7 +15,7 @@ import os
 import threading
 from datetime import datetime, timedelta, timezone
 
-from app.core import registry, states
+from app.core import mailer, registry, states
 from app.core.settings_store import get as get_setting
 from app.core.settings_store import get_bool, get_int, get_list
 from app.db import repository as repo
@@ -437,6 +437,15 @@ class TaskManager:
             pass
 
         repo.log_event(task_id, "BT 下载完成")
+
+        try:
+            task = repo.get_task(task_id)
+            if task is not None:
+                mailer.notifier.task_finished(
+                    task.name, True, size=task.total_size or task.downloaded,
+                    path=task.save_path or "")
+        except Exception:
+            pass
         if self._scheduler is not None:
             self._scheduler.kick()
 
@@ -584,6 +593,19 @@ class TaskManager:
             pass
         repo.log_event(task_id, "下载完成：%s" % result.get("path", ""))
 
+        # 邮件提醒：失败也不影响任务
+        try:
+            task = repo.get_task(task_id)
+            if task is not None:
+                elapsed = 0
+                if task.created_at and task.completed_at:
+                    elapsed = (task.completed_at - task.created_at).total_seconds()
+                mailer.notifier.task_finished(
+                    task.name, True, size=result.get("bytes", 0),
+                    path=result.get("path", ""), elapsed=elapsed)
+        except Exception:
+            pass
+
     def _on_failure(self, task_id, exc):
         task = repo.get_task(task_id)
         if task is None:
@@ -618,6 +640,13 @@ class TaskManager:
                 self._scheduler.kick()
         else:
             repo.log_event(task_id, "重试次数用尽，任务失败：%s" % exc, "error")
+            try:
+                failed_task = repo.get_task(task_id)
+                if failed_task is not None:
+                    mailer.notifier.task_finished(
+                        failed_task.name, False, error=str(exc))
+            except Exception:
+                pass
             if self._scheduler is not None:
                 self._scheduler.kick()
 

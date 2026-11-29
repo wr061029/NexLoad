@@ -83,6 +83,17 @@ async function save() {
       bt_seed_after_finish: form.value.bt_seed_after_finish,
       bt_trackers: form.value.bt_trackers,
       bt_metadata_timeout: form.value.bt_metadata_timeout,
+      mail_enabled: form.value.mail_enabled,
+      mail_host: form.value.mail_host,
+      mail_port: form.value.mail_port,
+      mail_security: form.value.mail_security,
+      mail_username: form.value.mail_username,
+      mail_password: form.value.mail_password,
+      mail_from: form.value.mail_from,
+      mail_to: form.value.mail_to,
+      mail_on_complete: form.value.mail_on_complete,
+      mail_on_fail: form.value.mail_on_fail,
+      mail_batch_window: form.value.mail_batch_window,
     })
     setBackground(form.value.theme_background || '')
     ElMessage.success('已保存')
@@ -90,6 +101,29 @@ async function save() {
     ElMessage.error(e instanceof ApiError ? e.message : '保存失败')
   } finally {
     saving.value = false
+  }
+}
+
+const mailTesting = ref(false)
+
+async function testMail() {
+  if (!form.value) return
+
+  // 先把当前填的配置存下来再测，否则测的是数据库里的旧值
+  mailTesting.value = true
+  try {
+    await save()
+    const result = await api.testMail()
+    if (result.ok) {
+      ElMessage.success(`测试邮件已发出，检查 ${result.to || '收件箱'}`)
+    } else {
+      ElMessage.error(result.error || '发送失败')
+    }
+    form.value = await api.getSettings()
+  } catch (e) {
+    ElMessage.error(e instanceof ApiError ? e.message : '发送失败')
+  } finally {
+    mailTesting.value = false
   }
 }
 
@@ -515,6 +549,117 @@ async function changePassword() {
             </div>
           </div>
         </div>
+      </section>
+
+      <section class="setting-block">
+        <h3>邮件提醒</h3>
+
+        <div class="setting-row">
+          <div class="setting-label">启用</div>
+          <div class="setting-control">
+            <el-switch v-model="form.mail_enabled" />
+            <div class="setting-hint">
+              任务完成或失败时给你发一封邮件。下载速度不受影响 —— 发信在后台线程做。
+            </div>
+          </div>
+        </div>
+
+        <template v-if="form.mail_enabled">
+          <div class="setting-row">
+            <div class="setting-label">SMTP 服务器</div>
+            <div class="setting-control">
+              <div class="mail-inline">
+                <el-input v-model="form.mail_host" placeholder="smtp.qq.com" style="flex: 1" />
+                <el-input-number v-model="form.mail_port" :min="1" :max="65535"
+                                 :controls="false" style="width: 96px" />
+                <el-select v-model="form.mail_security" style="width: 132px">
+                  <el-option label="SSL（465）" value="ssl" />
+                  <el-option label="STARTTLS（587）" value="starttls" />
+                  <el-option label="不加密（内网）" value="none" />
+                </el-select>
+              </div>
+              <div class="setting-hint">
+                QQ 邮箱 smtp.qq.com:465、163 邮箱 smtp.163.com:465、
+                Gmail smtp.gmail.com:587（STARTTLS）。
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">发件账号</div>
+            <div class="setting-control">
+              <el-input v-model="form.mail_username" placeholder="you@qq.com" />
+              <div class="setting-hint">登录 SMTP 用的邮箱地址。</div>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">授权码</div>
+            <div class="setting-control">
+              <el-input
+                v-model="form.mail_password"
+                type="password"
+                show-password
+                :placeholder="form.mail_password_set ? '已设置（留空或保持 ******** 表示不修改）' : '邮箱的 SMTP 授权码，不是登录密码'"
+              />
+              <div class="setting-hint">
+                QQ/163 都要先在邮箱设置里开启 SMTP 服务，然后生成「授权码」填这里。
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">发件人显示</div>
+            <div class="setting-control">
+              <el-input v-model="form.mail_from" placeholder="留空则用发件账号" />
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">收件人</div>
+            <div class="setting-control">
+              <el-input v-model="form.mail_to" placeholder="me@example.com，多个用逗号分隔" />
+              <div class="setting-hint">可以填多个，用逗号隔开。</div>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">什么时候发</div>
+            <div class="setting-control">
+              <el-checkbox v-model="form.mail_on_complete">任务完成</el-checkbox>
+              <el-checkbox v-model="form.mail_on_fail">任务失败（重试用尽）</el-checkbox>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">合并窗口</div>
+            <div class="setting-control">
+              <el-input-number v-model="form.mail_batch_window" :min="1" :max="3600"
+                               :controls="false" style="width: 96px" />
+              <span class="setting-hint" style="margin-left: 8px">秒</span>
+              <div class="setting-hint">
+                这么多秒内结束的任务会合并成一封邮件，避免批量下载刷屏。
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">测试</div>
+            <div class="setting-control">
+              <el-button :loading="mailTesting" @click="testMail">发送测试邮件</el-button>
+              <div v-if="form.mail_last_result?.at" class="setting-hint">
+                <template v-if="form.mail_last_result.ok">
+                  ✓ {{ form.mail_last_result.at }} 发送成功（发给
+                  {{ form.mail_last_result.to }}）
+                </template>
+                <template v-else>
+                  ✗ {{ form.mail_last_result.at }} 发送失败：
+                  {{ form.mail_last_result.error }}
+                </template>
+              </div>
+            </div>
+          </div>
+        </template>
       </section>
 
       <section class="setting-block">

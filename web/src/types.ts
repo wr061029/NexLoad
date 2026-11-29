@@ -64,6 +64,27 @@ export interface Settings {
   bt_seed_after_finish: boolean
   bt_trackers: string
   bt_metadata_timeout: number
+  /* ---- 邮件提醒 ---- */
+  mail_enabled: boolean
+  mail_host: string
+  mail_port: number
+  mail_security: 'ssl' | 'starttls' | 'none'
+  mail_username: string
+  /** 接口只回 ********；原样提交表示"不修改" */
+  mail_password: string
+  mail_password_set?: boolean
+  mail_from: string
+  mail_to: string
+  mail_on_complete: boolean
+  mail_on_fail: boolean
+  /** 一批任务在这个窗口内完成就合并成一封（秒） */
+  mail_batch_window: number
+  mail_last_result?: {
+    ok: boolean | null
+    at: string
+    error: string
+    to: string
+  }
   password_set?: boolean
 }
 

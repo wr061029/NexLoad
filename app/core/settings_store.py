@@ -79,6 +79,22 @@ DEFAULTS = {
     # 等不到种子元数据的容忍时长（秒）。冷门种子做种的人可能很久才上线，
     # 等太短会误判成失败。
     "bt_metadata_timeout": 600,
+
+    # ---- 邮件提醒 ----
+    "mail_enabled": False,
+    "mail_host": "smtp.qq.com",
+    "mail_port": 465,
+    # ssl = 465 直连加密；starttls = 587 先明文再升级；none = 内网明文
+    "mail_security": "ssl",
+    "mail_username": "",
+    "mail_password": "",
+    "mail_from": "",
+    # 多个收件人用逗号分隔
+    "mail_to": "",
+    "mail_on_complete": True,
+    "mail_on_fail": True,
+    # 一批任务在这个窗口内完成就合并成一封 —— 批量下载不该刷几十封邮件
+    "mail_batch_window": 30,
 }
 
 _lock = threading.RLock()
@@ -166,4 +182,10 @@ def put_many(mapping):
 def public():
     """给前端看的配置，去掉敏感字段。"""
     data = load()
-    return {k: v for k, v in data.items() if k not in SECRET_KEYS}
+    out = {k: v for k, v in data.items() if k not in SECRET_KEYS}
+
+    # 邮箱授权码不回明文，但要告诉前端"已经设过了"，
+    # 否则用户会以为没保存成功、反复重填。
+    out["mail_password_set"] = bool(data.get("mail_password"))
+    out["mail_password"] = "********" if out["mail_password_set"] else ""
+    return out

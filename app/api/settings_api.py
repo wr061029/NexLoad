@@ -6,6 +6,7 @@ import time
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from app.core import mailer
 from app.core import settings_store as store
 from app.engines import http as engine
 
@@ -22,6 +23,10 @@ EDITABLE = {
     "bt_port", "bt_dht", "bt_dht_nodes", "bt_upload_limit_kb",
     "bt_connections_limit", "bt_seed_after_finish",
     "bt_trackers", "bt_metadata_timeout",
+    # 邮件提醒
+    "mail_enabled", "mail_host", "mail_port", "mail_security",
+    "mail_username", "mail_password", "mail_from", "mail_to",
+    "mail_on_complete", "mail_on_fail", "mail_batch_window",
 }
 
 INT_KEYS = (
@@ -29,11 +34,14 @@ INT_KEYS = (
     "max_tasks_cloud", "cloud_threads",
     "bt_port", "bt_upload_limit_kb", "bt_connections_limit",
     "bt_metadata_timeout",
+    "mail_port", "mail_batch_window",
 )
 
-BOOL_KEYS = ("bt_dht", "bt_seed_after_finish", "trust_proxy")
+BOOL_KEYS = ("bt_dht", "bt_seed_after_finish", "trust_proxy",
+             "mail_enabled", "mail_on_complete", "mail_on_fail")
 
 VALID_ACCESS_MODES = {"private", "any", "custom"}
+VALID_MAIL_SECURITY = {"ssl", "starttls", "none"}
 
 # 背景图只接受本程序上传的图片地址。不校验的话，用户能把任何 URL
 # （包括外部站点、甚至是 /api/... 这种会被浏览器当资源请求的地址）
@@ -49,6 +57,8 @@ TEST_TARGET = ("https://github.com/cli/cli/releases/download/"
 def get_settings():
     data = store.public()
     data["password_set"] = bool(store.get("password_hash"))
+    # 最近一次发信的结果，界面用来显示"上次发送成功/失败"
+    data["mail_last_result"] = mailer.notifier.last_result
     return data
 
 
@@ -108,6 +118,29 @@ def update_settings(body: SettingsUpdate):
     if "bt_port" in values and not (1 <= values["bt_port"] <= 65535):
         raise HTTPException(status_code=400, detail="BT 端口必须在 1-65535 之间")
 
+    if "mail_security" in values:
+        security = str(values["mail_security"] or "").lower()
+        if security not in VALID_MAIL_SECURITY:
+            raise HTTPException(status_code=400,
+                                detail="邮件加密方式只能是 ssl / starttls / none")
+        values["mail_security"] = security
+
+    if "mail_port" in values and not (1 <= values["mail_port"] <= 65535):
+        raise HTTPException(status_code=400, detail="SMTP 端口必须在 1-65535 之间")
+
+    if "mail_to" in values:
+        text = str(values["mail_to"] or "").strip()
+        if text:
+            try:
+                mailer.parse_addresses(text)
+            except mailer.MailError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+        values["mail_to"] = text
+
+    # 前端拿到的是掩码；原样提交回来时不要覆盖掉真正的授权码
+    if values.get("mail_password") == "********":
+        values.pop("mail_password", None)
+
     if "bt_dht_nodes" in values:
         import re as _re
         nodes = str(values["bt_dht_nodes"] or "").strip()
@@ -120,6 +153,19 @@ def update_settings(body: SettingsUpdate):
 
     store.put_many(values)
     return get_settings()
+
+
+@router.post("/mail/test")
+def test_mail():
+    """立刻发一封测试邮件。同步等结果，界面能直接显示哪里配错了。"""
+    return mailer.notifier.send_test()
+
+
+@router.post("/mail/flush")
+def flush_mail():
+    """把攒着的通知立刻发出去（不想等合并窗口时用）。"""
+    mailer.notifier.flush()
+    return {"ok": True, "last": mailer.notifier.last_result}
 
 
 class MirrorTest(BaseModel):
