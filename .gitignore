@@ -55,3 +55,8 @@ logs/
 
 # AList / WebDAV 适配器验证残留（已下线，不要提交）
 .alist/
+
+# 璋冭瘯鏈熺殑涓存椂鐩綍
+.probe-*/
+.migtest/
+.upload-test.txt
