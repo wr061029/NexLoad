@@ -5,6 +5,7 @@ import { SwitchButton } from '@element-plus/icons-vue'
 
 import { api } from './api'
 import defaultWallpaper from './assets/wallpaper.jpg'
+import appIcon from './assets/app-icon.png'
 import NavIcon from './components/NavIcon.vue'
 import { resetAuthCache } from './router'
 import { state } from './store'
@@ -70,7 +71,7 @@ async function logout() {
 
     <aside v-if="showChrome" class="sidebar">
       <div class="brand">
-        <span class="brand-mark">ϟ</span>
+        <img class="brand-mark" :src="appIcon" alt="" aria-hidden="true" />
         <span>NexLoad</span>
       </div>
 

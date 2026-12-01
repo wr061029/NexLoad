@@ -127,15 +127,12 @@ a {
 }
 
 .brand-mark {
-  display: grid;
-  place-items: center;
   width: 30px;
   height: 30px;
+  display: block;
   border-radius: 9px;
-  background: linear-gradient(145deg, #4d97ff, #2f6fe0);
-  color: #fff;
-  font-size: 17px;
-  box-shadow: 0 6px 16px rgba(var(--primary-rgb), 0.35);
+  /* 阴影用中性黑：图标本身是深色磁贴 + 蓝色渐变，再叠主题色光晕会糊成一团 */
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.38);
 }
 
 .nav-list {

@@ -25,6 +25,8 @@ from PIL import Image, ImageChops, ImageDraw
 
 SRC = pathlib.Path(r"C:\Users\31243\Desktop\图标")
 PUBLIC = pathlib.Path("D:/NexLoad/web/public")
+# 界面里直接用的那份（侧边栏品牌图标）
+ICON_ASSET = pathlib.Path("D:/NexLoad/web/src/assets/app-icon.png")
 
 APP_SOURCE = SRC / "app图标" / "蓝青渐变玻璃质感字母N图标.png"
 
@@ -85,7 +87,14 @@ def build_app_icons():
     transparent.resize((256, 256), Image.LANCZOS).save(
         PUBLIC / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48), (64, 64)])
 
-    print("  → icon-512 / icon-192 / icon-maskable-512 / apple-touch-icon / favicon.ico")
+    # 5) 界面里用的那份（侧边栏左上角的品牌图标，显示 30px）。
+    #    单独放 src/assets 而不是复用 public/icon-192.png：public 里的文件
+    #    不进构建哈希，而且 192 那张有 35 KB —— 侧边栏只要 128 就够。
+    ICON_ASSET.parent.mkdir(parents=True, exist_ok=True)
+    transparent.resize((128, 128), Image.LANCZOS).save(ICON_ASSET, optimize=True)
+
+    print("  → icon-512 / icon-192 / icon-maskable-512 / apple-touch-icon "
+          "/ favicon.ico / assets/app-icon.png")
 
 
 if __name__ == "__main__":
