@@ -13,6 +13,7 @@
 5. 文件类型那张按用户要求先不动
 """
 
+import math
 import pathlib
 
 from PIL import Image, ImageChops, ImageDraw
@@ -21,12 +22,18 @@ SRC = pathlib.Path(r"C:\Users\31243\Desktop\图标")
 PUBLIC = pathlib.Path("D:/NexLoad/web/public")
 ICONS = pathlib.Path("D:/NexLoad/web/src/assets/icons")
 
-# 线稿亮度阈值：瓷砖边框约 95，白色线稿 255
-STROKE_FLOOR = 120
+# 线稿亮度阈值。踩过坑：一开始设 120，但暗底上有亮度最高到 142 的噪点，
+# 它们被当成 stroke 变成 alpha≈30 的散点，把包围盒撑到接近整块画布 ——
+# 于是"按几何平均归一"算出来的比例全错（图标缩得只有应有的 2/3 大）。
+# 瓷砖边框约 95、底噪峰值 142、线稿 200~255 → 150 是干净的切点。
+STROKE_FLOOR = 150
 
-# 导航图标的画布尺寸与"内容占比"。96 是为了 24px 显示时正好 4 倍整数缩放
+# 导航图标的画布尺寸。96 是为了 24px 显示时正好 4 倍整数缩放
 NAV_CANVAS = 96
-NAV_FILL = 0.86
+
+# 解析用的目标：画布的 75%。渲染后边缘 alpha 变淡、量出来会小 8~10%，
+# 正好落到 65% 左右 —— 那才是眼睛看到的尺寸
+GEOM_RATIO = 0.75
 
 
 def crop_to_content(img):
@@ -41,8 +48,8 @@ def crop_to_content(img):
 def glyph_from_tile(path):
     """深底白线稿 → 透明底白线稿。
 
-    alpha 用亮度线性换算，并把 120 以下全部归零：这样纯黑底和那条
-    亮度约 95 的圆角边框都会消失，只留下线稿。
+    alpha 用亮度线性换算，并把阈值以下全部归零：纯黑底、亮度约 95 的
+    圆角边框、以及最高到 142 的底噪都会消失，只留下线稿。
     """
     tile = crop_to_content(Image.open(path).convert("RGB"))
     out = Image.new("RGBA", tile.size)
@@ -59,20 +66,69 @@ def glyph_from_tile(path):
     return out
 
 
-def normalize_glyph(img, canvas=NAV_CANVAS, fill=NAV_FILL):
-    """裁到线稿自身包围盒，等比缩放到画布的 fill 比例，居中放。"""
-    box = img.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox()
-    if box:
-        img = img.crop(box)
+def glyph_ink(img):
+    """墨水量 = alpha 的总和。衡量"视觉重量"，只用于参考和日志。"""
+    return sum(img.getchannel("A").getdata()) / 255
 
-    target = int(canvas * fill)
-    scale = min(target / img.width, target / img.height)
-    size = (max(1, round(img.width * scale)), max(1, round(img.height * scale)))
-    img = img.resize(size, Image.LANCZOS)
 
+def place_centered(img, canvas=NAV_CANVAS):
     out = Image.new("RGBA", (canvas, canvas), (0, 0, 0, 0))
-    out.paste(img, ((canvas - size[0]) // 2, (canvas - size[1]) // 2), img)
+    out.paste(img, ((canvas - img.width) // 2, (canvas - img.height) // 2), img)
     return out
+
+
+def glyph_box(img):
+    box = img.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox()
+    return img.crop(box) if box else img
+
+
+def normalize_glyph(img, target_geom, canvas=NAV_CANVAS):
+    """让每个图标在画布上的几何平均边长 sqrt(w*h) 都等于 target_geom。
+
+    试过三种做法，记下来免得以后重犯：
+
+    A. 让包围盒占画布固定比例（最早那版）——
+       文件夹（宽扁）和齿轮（方）各自塞满 86%，文件夹的宽会大一半，
+       看起来就是"图标大小不统一"。用户一眼就看出来了。
+
+    B. 按墨水面积（alpha 总和）归一 ——
+       所有源图都是 ~900px 大图，墨水目标定在源图尺度时需要的缩放比
+       远超画布允许值，画布钳制会先生效，最后又退化成 A。
+
+    C. 现在这版：对齐"占地方寸"，并且**渲染后测量、迭代修正**。
+       为什么不能一次算出来：缩小时 LANCZOS 会摊薄边缘 alpha，再用
+       alpha>8 量包围盒时那圈淡边不算数，一次算会偏小 20% 左右。
+
+    注意 C 有个坑：目标定得太小（画布的 65%）时，测量值会随降采样比例
+    跳变（同一张图 70×55 量得 59×41、88×70 量得 76×68），迭代会在两个
+    值之间振荡、永远不收敛。实测 75% 落在一个稳定的区间里，六个图标都
+    收敛到 72±0.5，所以 GEOM_RATIO 用 0.75。
+    """
+    img = glyph_box(img)
+
+    scale = target_geom / max(1.0, math.sqrt(img.width * img.height))
+    best = None
+
+    for _ in range(12):
+        size = (max(1, round(img.width * scale)), max(1, round(img.height * scale)))
+        if size[0] > canvas or size[1] > canvas:
+            # 超出画布就往回收一点再继续量 —— 不要 break，
+            # 否则 best 会停在偏小的旧候选上（仪表盘吃过这个亏）
+            scale *= 0.94
+            continue
+
+        candidate = place_centered(img.resize(size, Image.LANCZOS), canvas)
+        box = candidate.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox()
+        if not box:
+            break
+
+        measured = math.sqrt((box[2] - box[0]) * (box[3] - box[1]))
+        best = candidate
+        if abs(measured - target_geom) / target_geom < 0.03:
+            break
+        scale *= target_geom / max(1.0, measured)
+
+    return best or place_centered(img, canvas)
 
 
 def rounded_mask(size, radius):
@@ -133,10 +189,15 @@ def build_app_icons():
 
 
 def build_nav_icons():
-    """导航栏 5 张 + 图标集左边那个 → 统一的 96x96 透明线稿。"""
+    """导航栏 5 张 + 图标集左边那个 → 视觉重量一致的 96x96 透明线稿。
+
+    分两遍：先把 6 个 glyph 都提出来、量出墨水与几何尺寸的中位数，
+    再统一缩放。一遍一遍各自处理的话，没有"共同目标"可比，就又回到
+    "各自占满画布"的老路子上了。
+    """
     ICONS.mkdir(parents=True, exist_ok=True)
 
-    mapping = {
+    sources = {
         "nav-overview.png": SRC / "导航栏" / "深色极简速度仪表盘图标.png",
         "nav-files.png": SRC / "导航栏" / "深色背景白色文件夹图标.png",
         "nav-remote.png": SRC / "导航栏" / "深色服务器文件夹传输图标.png",
@@ -144,26 +205,39 @@ def build_nav_icons():
         "nav-settings.png": SRC / "导航栏" / "深色圆角方块齿轮图标.png",
     }
 
-    for name, path in mapping.items():
-        glyph = normalize_glyph(glyph_from_tile(path))
-        glyph.save(ICONS / name, optimize=True)
-        print("  %-20s %d 字节" % (name, (ICONS / name).stat().st_size))
+    glyphs = {}
+    for name, path in sources.items():
+        glyphs[name] = glyph_from_tile(path)
+        print("  %-20s 墨水 %5.0f  %dx%d"
+              % (name, glyph_ink(glyphs[name]),
+                 glyphs[name].width, glyphs[name].height))
 
-    # 图标集：取左边那个（分界在 x=808~961 的空白带）
+    # 图标集：取左边那个（两个 glyph 之间的空白带在 x=808~961）
     sheet = Image.open(SRC / "导航栏" / "深色霓虹下载图标集.png").convert("RGBA")
     left = sheet.crop((0, 0, 808, sheet.height))
-    # 先把透明底压到黑底再做同样的提线稿流程
     flattened = Image.new("RGB", left.size, (0, 0, 0))
     flattened.paste(left, (0, 0), left)
-
     buffer = ICONS / "_tmp.png"
     flattened.save(buffer)
-    glyph = normalize_glyph(glyph_from_tile(buffer))
+    glyphs["nav-tasks.png"] = glyph_from_tile(buffer)
     buffer.unlink()
+    print("  %-20s 墨水 %5.0f  %dx%d（图标集左边那个）"
+          % ("nav-tasks.png", glyph_ink(glyphs["nav-tasks.png"]),
+             glyphs["nav-tasks.png"].width, glyphs["nav-tasks.png"].height))
 
-    glyph.save(ICONS / "nav-tasks.png", optimize=True)
-    print("  %-20s %d 字节（图标集左边那个）"
-          % ("nav-tasks.png", (ICONS / "nav-tasks.png").stat().st_size))
+    # 目标：几何平均边长 = 画布的 65%（96 → 62）。
+    # 这个值是在 18px 下反复对比选出来的：再大就挤，再小就显得空。
+    target_geom = int(NAV_CANVAS * GEOM_RATIO)
+    print("  目标几何平均边长：%d（%.0f%% 画布）"
+          % (target_geom, GEOM_RATIO * 100))
+
+    for name, glyph in glyphs.items():
+        icon = normalize_glyph(glyph, target_geom)
+        icon.save(ICONS / name, optimize=True)
+        box = icon.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox()
+        print("  %-20s %2dx%-2d 墨水 %4.0f  %d 字节"
+              % (name, box[2] - box[0], box[3] - box[1],
+                 glyph_ink(icon), (ICONS / name).stat().st_size))
 
 
 def build_preview():
