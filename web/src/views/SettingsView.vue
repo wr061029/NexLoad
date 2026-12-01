@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 
 import { api, ApiError } from '../api'
-import settingsIcon from '../assets/icons/nav-settings.png'
+import NavIcon from '../components/NavIcon.vue'
 import { COLOR_THEMES, setBackground, setColor } from '../theme'
 import type { MirrorTestResult, Settings, ThemeImage } from '../types'
 
@@ -316,7 +316,7 @@ async function changePassword() {
 <template>
   <div>
     <div class="page-title">
-      <img class="title-icon" :src="settingsIcon" alt="" aria-hidden="true" />
+      <NavIcon class="title-icon" name="settings" :size="20" />
       设置
       <span class="spacer" />
       <el-button :loading="loading" @click="load">重新读取</el-button>

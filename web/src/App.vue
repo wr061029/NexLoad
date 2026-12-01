@@ -5,26 +5,11 @@ import { SwitchButton } from '@element-plus/icons-vue'
 
 import { api } from './api'
 import defaultWallpaper from './assets/wallpaper.jpg'
-import navCloud from './assets/icons/nav-cloud.png'
-import navFiles from './assets/icons/nav-files.png'
-import navOverview from './assets/icons/nav-overview.png'
-import navRemote from './assets/icons/nav-remote.png'
-import navSettings from './assets/icons/nav-settings.png'
-import navTasks from './assets/icons/nav-tasks.png'
+import NavIcon from './components/NavIcon.vue'
 import { resetAuthCache } from './router'
 import { state } from './store'
 import { loadTheme, resetTheme, theme } from './theme'
 import { connectProgress, disconnectProgress } from './ws'
-
-// 导航图标：规范化过的 96x96 透明线稿（见 scripts/normalize_icons.py）
-const navIcons = {
-  overview: navOverview,
-  tasks: navTasks,
-  files: navFiles,
-  remote: navRemote,
-  cloud: navCloud,
-  settings: navSettings,
-}
 
 const route = useRoute()
 const router = useRouter()
@@ -91,27 +76,27 @@ async function logout() {
 
       <nav class="nav-list">
         <router-link to="/" class="nav-item">
-          <img class="nav-icon-img" :src="navIcons.overview" alt="" aria-hidden="true" />
+          <NavIcon class="nav-icon-svg" name="overview" />
           <span class="nav-text">总览</span>
         </router-link>
         <router-link to="/tasks" class="nav-item">
-          <img class="nav-icon-img" :src="navIcons.tasks" alt="" aria-hidden="true" />
+          <NavIcon class="nav-icon-svg" name="tasks" />
           <span class="nav-text">下载任务</span>
         </router-link>
         <router-link to="/files" class="nav-item">
-          <img class="nav-icon-img" :src="navIcons.files" alt="" aria-hidden="true" />
+          <NavIcon class="nav-icon-svg" name="files" />
           <span class="nav-text">文件管理</span>
         </router-link>
         <router-link to="/remote" class="nav-item">
-          <img class="nav-icon-img" :src="navIcons.remote" alt="" aria-hidden="true" />
+          <NavIcon class="nav-icon-svg" name="remote" />
           <span class="nav-text">FTP / SFTP</span>
         </router-link>
         <router-link to="/cloud" class="nav-item">
-          <img class="nav-icon-img" :src="navIcons.cloud" alt="" aria-hidden="true" />
+          <NavIcon class="nav-icon-svg" name="cloud" />
           <span class="nav-text">网盘下载</span>
         </router-link>
         <router-link to="/settings" class="nav-item">
-          <img class="nav-icon-img" :src="navIcons.settings" alt="" aria-hidden="true" />
+          <NavIcon class="nav-icon-svg" name="settings" />
           <span class="nav-text">设置</span>
         </router-link>
       </nav>

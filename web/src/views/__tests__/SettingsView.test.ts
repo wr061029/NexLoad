@@ -227,9 +227,10 @@ describe('SettingsView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const icon = wrapper.find('img.title-icon')
+    // 图标已经是矢量了（跟着配色变色）：断言是个画了 path 的 svg
+    const icon = wrapper.find('svg.title-icon')
     expect(icon.exists()).toBe(true)
-    expect(icon.attributes('src')).toBeTruthy()
+    expect(icon.findAll('path').length).toBeGreaterThan(0)
   })
 
   it('已上传的图片出现在网格里', async () => {

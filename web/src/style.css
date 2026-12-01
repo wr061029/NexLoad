@@ -178,17 +178,26 @@ a {
   opacity: 1;
 }
 
-.nav-icon-img {
-  width: 18px;
-  height: 18px;
-  display: block;
-  /* 图标是纯白 PNG：未选中时压暗，hover/选中恢复 —— 效果对齐文字的 dim→白 */
-  opacity: 0.8;
-  transition: opacity 0.16s;
+/* 导航图标是 SVG：颜色用 currentColor，这里只需要定"什么颜色"。
+   未选中用主题色（换配方时图标跟着变），hover 更实，选中态压在蓝底上用白。 */
+.nav-svg {
+  color: var(--primary);
+  opacity: 0.85;
+  transition: opacity 0.16s, color 0.16s;
 }
 
-.nav-item:hover .nav-icon-img,
-.nav-item.router-link-active .nav-icon-img {
+.nav-item:hover .nav-svg {
+  opacity: 1;
+}
+
+.nav-item.router-link-active .nav-svg {
+  color: #fff;
+  opacity: 1;
+}
+
+/* 设置页标题上的那个图标（稍大一点，跟标题文字同色） */
+.title-icon.nav-svg {
+  color: var(--text-dim);
   opacity: 1;
 }
 
