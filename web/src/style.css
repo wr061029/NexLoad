@@ -966,21 +966,7 @@ a {
   min-width: 0;
 }
 
-.file-badge {
-  display: grid;
-  place-items: center;
-  flex: 0 0 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--primary-soft);
-  color: var(--primary);
-  font-size: 13px;
-}
 
-.file-badge.bt {
-  background: rgba(169, 123, 255, 0.16);
-  color: var(--purple);
-}
 
 .name-body {
   min-width: 0;

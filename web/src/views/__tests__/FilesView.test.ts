@@ -358,6 +358,18 @@ describe('FilesView', () => {
 
   /* ------------------------------ 上传 / 新建文件夹 ------------------------------ */
 
+it('每行按扩展名显示不同图标', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    const icons = wrapper.findAll('img.filetype-icon')
+    expect(icons.length).toBe(2)
+
+    // 目录 → folder；a.iso → archive（镜像归到压缩包/镜像那一类）
+    expect(icons[0].attributes('data-kind')).toBe('folder')
+    expect(icons[1].attributes('data-kind')).toBe('archive')
+    expect(icons[1].attributes('src')).toBeTruthy()
+  })
   it('工具栏有上传文件和新建文件夹按钮', async () => {
     const wrapper = mountView()
     await flushPromises()

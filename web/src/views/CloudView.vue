@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Download, FolderOpened, Refresh } from '@element-plus/icons-vue'
 
 import { api } from '../api'
+import FileTypeIcon from '../components/FileTypeIcon.vue'
 import { formatBytes } from '../taskui'
 import type { CloudAccount, CloudFile, CloudProvider } from '../types'
 
@@ -314,9 +315,7 @@ async function exchangeBaiduCode() {
 
           <div v-for="file in files" :key="file.file_id" class="task-row cloud-row">
             <span class="cell-name">
-              <span class="file-badge" :class="{ bt: file.is_dir }">
-                {{ file.is_dir ? '▣' : '▤' }}
-              </span>
+              <FileTypeIcon :name="file.name" :is-dir="file.is_dir" :size="20" />
               <span class="name-text" :title="file.name">{{ file.name }}</span>
             </span>
             <span class="cell-speed">{{ file.is_dir ? '—' : formatBytes(file.size) }}</span>

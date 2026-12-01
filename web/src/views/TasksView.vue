@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 
 import { api, ApiError } from '../api'
+import FileTypeIcon from '../components/FileTypeIcon.vue'
 import { state } from '../store'
 import { connectProgress } from '../ws'
 import type { TaskItem } from '../types'
@@ -387,9 +388,7 @@ async function submit() {
 
         <div v-for="task in filtered" :key="task.id" class="task-row">
           <div class="cell-name">
-            <span class="file-badge" :class="{ bt: isBt(task) }">
-              {{ isBt(task) ? '◉' : '▤' }}
-            </span>
+            <FileTypeIcon :name="task.name" :size="20" />
             <div class="name-body">
               <span class="name-text" :title="task.source_url || task.name">{{ task.name }}</span>
               <span class="name-sub" :title="subtitle(task)">{{ subtitle(task) }}</span>

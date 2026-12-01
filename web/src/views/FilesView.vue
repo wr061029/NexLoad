@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Back, Delete, Download, FolderOpened, Refresh, Search } from '@element-plus/icons-vue'
 
 import { api, ApiError } from '../api'
+import FileTypeIcon from '../components/FileTypeIcon.vue'
 import { formatBytes } from '../taskui'
 import type { CloudAccount, CloudFile, FileItem, FileListing, UploadJob } from '../types'
 
@@ -644,9 +645,7 @@ function formatTime(epoch: number): string {
           />
 
           <span class="cell-name">
-            <span class="file-badge" :class="{ bt: item.is_dir }">
-              {{ item.is_dir ? '▣' : '▤' }}
-            </span>
+            <FileTypeIcon :name="item.name" :is-dir="item.is_dir" :size="20" />
             <span class="name-text" :title="item.path">{{ item.name }}</span>
           </span>
 
