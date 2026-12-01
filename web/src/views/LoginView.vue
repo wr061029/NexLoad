@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError } from '../api'
 import { state } from '../store'
 import { connectProgress } from '../ws'
+import appIcon from '../assets/app-icon.png'
 
 const route = useRoute()
 const router = useRouter()
@@ -57,7 +58,7 @@ async function submit() {
   <div class="login-wrap">
     <div class="login-card">
       <div class="login-brand">
-        <span class="brand-mark">ϟ</span>
+        <img class="brand-mark" :src="appIcon" alt="" aria-hidden="true" />
         <div>
           <h1>NexLoad</h1>
           <p>输入访问密码</p>
