@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 
 import { api, ApiError } from '../api'
-import settingsIcon from '../assets/settings-icon.png'
+import settingsIcon from '../assets/icons/nav-settings.png'
 import { COLOR_THEMES, setBackground, setColor } from '../theme'
 import type { MirrorTestResult, Settings, ThemeImage } from '../types'
 

@@ -179,9 +179,17 @@ a {
 }
 
 .nav-icon-img {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
   display: block;
+  /* 图标是纯白 PNG：未选中时压暗，hover/选中恢复 —— 效果对齐文字的 dim→白 */
+  opacity: 0.8;
+  transition: opacity 0.16s;
+}
+
+.nav-item:hover .nav-icon-img,
+.nav-item.router-link-active .nav-icon-img {
+  opacity: 1;
 }
 
 .nav-badge {
