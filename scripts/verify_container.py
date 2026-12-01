@@ -1,7 +1,7 @@
 """容器端到端验收：对着已经跑起来的 docker 容器做完整检查。
 
 用法：
-    docker run -d --name nexload-test -p 8488:8080 \
+    docker run -d --name nexload-test -p 8488:8653 \
       -e NEXLOAD_PASSWORD=testpass123 \
       -v "$PWD/dockerdata:/data" -v "$PWD/dockerdownloads:/downloads" \
       nexload:0.1.0
