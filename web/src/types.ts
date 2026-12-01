@@ -285,13 +285,21 @@ export interface RemoteListing {
 
 export interface RemoteUploadJob {
   id: string
-  server_id: number
+  /** 上传任务表是网盘和 FTP/SFTP 共用的，用 kind 区分来源 */
+  kind?: 'cloud' | 'remote'
+  label?: string
+  server_id?: number
+  protocol?: string
+  account_id?: number
+  provider?: string
   name: string
   path: string
   remote_dir: string
   size: number
   sent: number
-  status: 'running' | 'done' | 'failed'
+  percent?: number
+  /** 状态词全项目统一：uploading / done / failed / cancelled */
+  status: 'uploading' | 'done' | 'failed' | 'cancelled'
   error: string
   started_at: number
   finished_at: number | null

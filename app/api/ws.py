@@ -22,6 +22,7 @@ import time
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.api import deps
 from app.core import registry
 from app.db import repository as repo
 from app.security import sessions
@@ -132,6 +133,14 @@ _hub = _Hub()
 
 @router.websocket("/ws")
 async def ws_progress(websocket: WebSocket):
+    # 网段白名单必须在这里再查一次：
+    # @app.middleware("http") 只拦 HTTP 请求，WebSocket 握手根本不经过它。
+    # 不补这一段的话，private 模式下公网来源（HTTP 会被 403）只要拿到有效
+    # token 就能建 WebSocket —— 白名单等于只挡住了一半入口。
+    if not deps.ip_allowed(deps.client_ip(websocket)):
+        await websocket.close(code=4403)
+        return
+
     token = websocket.cookies.get(sessions.COOKIE_NAME) or \
         websocket.headers.get("x-api-token", "")
 

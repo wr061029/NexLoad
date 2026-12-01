@@ -492,9 +492,15 @@ class BTSession:
         if total == 0:
             added = self._added_at.get(task_id, time.monotonic())
             if time.monotonic() - added > self.metadata_timeout:
-                with self._lock:
-                    self._handles.pop(self._task_index.pop(task_id, ""), None)
-                    self._added_at.pop(task_id, None)
+                # 必须走 remove()：它既清簿记**也**把 torrent 从 session 里摘掉。
+                # 只 pop 簿记的话有两个后果：
+                #   1. 种子留在 libtorrent 里变僵尸，永久占 connections_limit、
+                #      一直 announce，直到进程退出；
+                #   2. 上层超时回调里再调 remove() 时 _handle_of 已经查不到，
+                #      session.remove_torrent 根本不执行；用户点"重试"时
+                #      is_known() 为 False → 同一 info_hash 重复添加 → 报错，
+                #      等于这个磁力链在本进程内被判死刑。
+                self.remove(task_id, delete_files=False)
                 self.on_timeout(
                     task_id,
                     "未获取到种子元数据（可能没有可用的 peer 或 tracker）")

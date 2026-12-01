@@ -148,3 +148,60 @@ def test_cancel_queued_task_is_harmless(client):
     resp = client.post("/api/tasks/%d/cancel" % task_id)
     assert resp.status_code == 200
     assert resp.json()["status"] == "cancelled"
+
+# ---------------------------------------------------------------- 删任务也要清产物
+#
+# 改动前 delete() 只删 path 和 path+".part"：
+#   · .cache/<文件名-哈希>/ 整个分片目录没人清
+#   · FTP 任务的 .part 因为 save_path 是空的，连名字都对不上
+#   · <目标>.merging（合并中途崩掉的残骸）不在任何名单里
+
+
+def test_delete_cleans_work_dir_and_part(client, tmp_path):
+    """删任务时要把分片工作目录和 .part 一起清掉。"""
+    import pathlib
+
+    from app.core import task_manager as tm
+    from app.core.task_manager import manager
+    from app.db import repository as repo
+    from app.engines import http as engine
+
+    login(client)
+
+    downloads = tmp_path / "downloads"
+    downloads.mkdir(exist_ok=True)
+    target = downloads / "movie.bin"
+
+    # 造出"下一半"的现场：工作目录里有分片，旁边有 .part
+    work = engine.work_dir_for(engine.cache_root_for(str(downloads)), "movie.bin")
+    pathlib.Path(work).mkdir(parents=True, exist_ok=True)
+    (pathlib.Path(work) / "body.part").write_bytes(b"x" * 10)
+    target.with_name(target.name + ".part").write_bytes(b"y" * 10)
+
+    task_id = repo.create_task(source_url="http://example.invalid/movie.bin",
+                               name="movie.bin", protocol="http")
+    repo.update_task(task_id, save_path=str(target), status="paused")
+
+    manager.delete(task_id, delete_files=True)
+
+    assert repo.get_task(task_id) is None
+    assert not pathlib.Path(work).exists(), "分片工作目录没被清掉"
+    assert not target.with_name(target.name + ".part").exists(), ".part 没被清掉"
+
+
+def test_partial_paths_includes_merging(tmp_path):
+    """<目标>.merging 必须在清理名单里（合并中途崩溃的残骸）。"""
+    from app.engines import http as engine
+
+    target = tmp_path / "big.iso"
+    target.write_bytes(b"")
+    merging = tmp_path / "big.iso.merging"
+    merging.write_bytes(b"z" * 5)
+
+    found = engine.partial_paths(str(target))
+    assert str(merging) in found, "merging 残骸不在清理名单里"
+
+    removed = engine.cleanup_partials(str(target))
+    assert removed >= 1
+    assert not merging.exists()
+

@@ -44,16 +44,28 @@ def call_with(account, func):
     只能重新授权。
 
     适配器本身不碰数据库（那是它的边界），所以刷新结果只能由调用方保存。
+
+    顺带写入一个稳定的 `account_marker`（= 账号 id）：百度适配器的 token 缓存
+    键要掺它。只按 app_key 做缓存键的话，**两个账号共用同一个开放平台应用**
+    （一家人共用一个注册应用很常见）会命中同一份缓存 —— A 刷新后，B 就会
+    拿着 A 的 access_token 去列目录/下载，读到别人的网盘。marker 随 token
+    轮换不变，不会让缓存频繁失效。
     """
     from app.db import repository as repo
 
     cred = load_credential(account.credential)
+
+    marker = "acct-%d" % account.id
+    if cred.get("account_marker") != marker:
+        cred["account_marker"] = marker
+
     try:
         return func(cred)
     finally:
         fresh = dump_credential(cred)
         if fresh != (account.credential or ""):
             repo.update_cloud_account(account.id, credential=fresh)
+            account.credential = fresh      # 同一个对象后续调用拿到新凭据
 
 
 __all__ = [

@@ -63,3 +63,20 @@ def test_events_for():
     assert "resume" in states.events_for("failed")
     assert states.events_for("completed") == []
     assert states.events_for("cancelled") == []
+
+def test_queued_and_seeding_can_fail():
+    """排队 / 做种阶段也必须能直接失败。
+
+    没有这两条转移时，调用方只能"先伪造一次 start 再 fail"，
+    事件日志里会出现假的 queued→downloading 和假的 started_at；
+    做种阶段出错则会被静默吞掉，任务永远卡在 seeding。
+    """
+    from app.core import states
+
+    assert states.next_status("queued", "fail") == "failed"
+    assert states.next_status("seeding", "fail") == "failed"
+
+    # 这两条不能顺手把"取消后不能复活"的约束放松
+    with pytest.raises(states.InvalidTransition):
+        states.next_status("cancelled", "resume")
+

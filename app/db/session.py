@@ -100,17 +100,24 @@ def session_scope(write=False):
     """一次数据库操作。
 
     write=True 时会拿全局写锁，避免并发写撞在一起。
+
+    **new_session() 必须在 try 里面**：它可能抛异常（连接池 checkout 失败、
+    pre-ping 失败、磁盘掉线）。如果它在 try 之外抛，下面的 finally 不会执行，
+    全局写锁就被永久持有 —— 之后所有写操作（进度落库、状态迁移、登录建会话）
+    全部死锁，而且看不出是谁拿着锁。
     """
     if write:
         write_lock.acquire()
-    session = new_session()
     try:
-        yield session
-        session.commit()
-    except Exception:
-        session.rollback()
-        raise
+        session = new_session()
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
     finally:
-        session.close()
         if write:
             write_lock.release()

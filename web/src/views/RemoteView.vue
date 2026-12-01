@@ -365,7 +365,7 @@ async function submitUpload() {
     const timer = window.setInterval(async () => {
       try {
         const latest = await api.remoteUpload(job.id)
-        if (latest.status !== 'running') {
+        if (latest.status !== 'uploading') {
           window.clearInterval(timer)
           if (latest.status === 'done') ElMessage.success(`上传完成：${latest.name}`)
           else ElMessage.error(`上传失败：${latest.error}`)

@@ -160,3 +160,86 @@ def test_no_refresh_hook_keeps_old_behavior(tmp_path, server_factory):
     result = http.download_file(srv.url, dest_dir=str(tmp_path), threads=4)
     assert result["path"].endswith("file.bin")
     assert (tmp_path / "file.bin").read_bytes() == PAYLOAD
+
+# ---------------------------------------------------------------- 双检锁
+#
+# 改动前：refresh() 在 self._lock 里调 self._refresh()（网络调用）。
+# 一次刷新 15~30 秒，期间所有 worker 的 get()/generation() 全堵死，
+# 整个下载停摆，而且堵在锁上的线程不响应取消。
+
+
+def test_get_does_not_block_during_slow_refresh():
+    """刷新进行中，get() 必须立刻返回旧链接（不能陪等网络）。"""
+    import threading
+    import time
+
+    from app.engines.http import LinkSource
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_refresh():
+        started.set()
+        release.wait(5)                 # 模拟慢速的网盘解析
+        return "http://new/fresh.bin"
+
+    source = LinkSource("http://old/expired.bin", refresh=slow_refresh)
+    generation = source.generation()
+
+    worker = threading.Thread(target=lambda: source.refresh(generation))
+    worker.start()
+    assert started.wait(2), "刷新没有开始"
+
+    began = time.monotonic()
+    assert source.get() == "http://old/expired.bin"
+    spent = time.monotonic() - began
+    assert spent < 0.5, "get() 被网络调用堵住了 %.2f 秒" % spent
+
+    release.set()
+    worker.join(5)
+    assert source.get() == "http://new/fresh.bin"
+    assert source.refreshes == 1
+
+
+def test_only_one_thread_really_refreshes():
+    """多个线程同时撞过期，只有第一个真的去刷新。"""
+    import threading
+    import time
+
+    from app.engines.http import LinkSource
+
+    calls = []
+
+    def slow_refresh():
+        calls.append(1)
+        time.sleep(0.2)
+        return "http://new/%d.bin" % len(calls)
+
+    source = LinkSource("http://old.bin", refresh=slow_refresh)
+    generation = source.generation()
+
+    threads = [threading.Thread(target=lambda: source.refresh(generation))
+               for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+
+    assert len(calls) == 1, "刷新被调用了 %d 次，应该只有 1 次" % len(calls)
+    assert source.refreshes == 1
+
+
+def test_refresh_callback_exception_is_not_fatal():
+    """刷新回调抛异常 = 刷新失败，不能让整个下载非正常崩掉。"""
+    from app.engines.http import LinkSource
+
+    def boom():
+        raise RuntimeError("网盘接口挂了")
+
+    source = LinkSource("http://old.bin", refresh=boom)
+
+    url, refreshed = source.refresh(0)
+    assert url == "http://old.bin"
+    assert refreshed is False
+    assert source.get() == "http://old.bin"
+

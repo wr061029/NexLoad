@@ -72,3 +72,38 @@ def test_snapshot_contains_new_task(client):
     ws._snapshot["at"] = 0.0
     ids = [item["id"] for item in ws._build_snapshot()["items"]]
     assert task_id in ids
+
+
+def test_ws_handshake_checks_ip_whitelist(client):
+    """WebSocket 握手也要过网段白名单。
+
+    @app.middleware("http") 只拦 HTTP 请求，管不到 WebSocket。改动前 private
+    模式下公网来源（HTTP 会被 403）只要拿到有效 token 就能建 WebSocket。
+    """
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    from app.core import settings_store as store
+
+    login(client)
+
+    # TestClient 的 client.host 是占位字符串、不是合法 IP，
+    # private 模式下会按"外网"处理 —— 正好用来验证闸门确实存在
+    store.put("access_mode", "private")
+    try:
+        with pytest.raises(WebSocketDisconnect) as exc:
+            with client.websocket_connect("/ws") as ws:
+                ws.receive_text()
+        assert exc.value.code == 4403, "应该以 4403（网段不允许）关闭"
+    finally:
+        store.put("access_mode", "any")
+
+
+def test_ws_still_connects_when_allowed(client):
+    """别把正常路径拒掉。"""
+    from app.core import settings_store as store
+
+    login(client)
+    store.put("access_mode", "any")
+    with client.websocket_connect("/ws") as ws:
+        ws.send_text("ping")      # 服务端忽略内容，只要不炸就算通

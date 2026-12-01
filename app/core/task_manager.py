@@ -263,13 +263,12 @@ class TaskManager:
             return None
 
     def _fail_now(self, task_id, message):
-        """绕过重试，直接把任务判失败。用于种子本身有问题的情况。"""
-        try:
-            current = repo.get_task(task_id).status
-        except Exception:
-            return
-        if current == states.Status.QUEUED.value:
-            self._safe_transition(task_id, "start")
+        """绕过重试，直接把任务判失败。用于种子本身有问题的情况。
+
+        状态机现在有 (queued, fail) 这条转移，不用再"先伪造一次 start 再 fail"。
+        伪造会往事件日志里塞假的 queued→downloading 和假的 started_at，
+        排查时非常误导（看起来像任务真的跑过）。
+        """
         self._safe_transition(task_id, "fail", error=message[:1000])
         with self._lock:
             self._bt_running.discard(task_id)
@@ -520,6 +519,11 @@ class TaskManager:
         final = dest_dir / name
         part = final.with_name(final.name + ".part")
 
+        # 提前把目标路径落库（对齐 HTTP 引擎的 on_target 提前回调）。
+        # 不写的话，任务还在下载时被删除，save_path 是空的 ——
+        # 清理逻辑连 <目标>.part 都找不到，半截文件永久留在磁盘上。
+        repo.update_task(task_id, save_path=str(final))
+
         repo.log_event(task_id, "连接 %s（%s:%d）…"
                        % (row.protocol.upper(), row.host, int(row.port or 0)))
 
@@ -768,7 +772,7 @@ class TaskManager:
         # 引擎线程收到 cancel_event 后会自己退出；等它退干净再删文件，
         # 否则它可能正在往分片里写，删了又被创建出来。
         self._join_pull(task_id, timeout=5.0)
-        self._cleanup_partials(task_id, task)
+        self._cleanup_artifacts(task_id, task)
         return status
 
     def _join_pull(self, task_id, timeout=3.0):
@@ -777,13 +781,18 @@ class TaskManager:
         if thread is not None and thread.is_alive():
             thread.join(timeout=timeout)
 
-    def _cleanup_partials(self, task_id, task):
-        """取消任务时删掉它下到一半的临时文件。
+    def _cleanup_artifacts(self, task_id, task, remove_final=False):
+        """删掉一个任务留下的未完成产物。取消和删除都走这里。
 
-        现在已经分成两处：
-        - 新布局：downloads/.cache/<文件名-哈希>/ 整个目录
-        - 旧布局：分片和 meta 就躺在下载目录里（升级前开始的任务）
-        两处都清；并且必须落在下载根目录之内 —— 路径不可信时宁可什么都不删。
+        产物有四类，原来只清后两类的一半：
+        - 新布局的分片工作目录 downloads/.cache/<文件名-哈希>/
+        - 旧布局躺在下载目录里的分片和 meta（升级前开始的任务）
+        - 合并中途崩溃留下的 <目标>.merging
+        - FTP/SFTP 写到一半的 <目标>.part
+
+        remove_final=True 时连成品一起删（用户勾了"同时删除文件"）。
+
+        路径不可信时宁可什么都不删：必须落在下载根目录之内。
         """
         target = (task.save_path or "").strip()
         if not target:
@@ -792,13 +801,22 @@ class TaskManager:
         root = os.path.abspath(get_setting("download_dir"))
         absolute = os.path.abspath(target)
         if absolute != root and not absolute.startswith(root + os.sep):
-            repo.log_event(task_id, "取消：目标路径不在下载目录内，跳过清理", "warn")
+            repo.log_event(task_id, "清理：目标路径不在下载目录内，跳过", "warn")
             return 0
 
         removed = engine.cleanup_work(absolute)
         removed += engine.cleanup_partials(absolute)
+
+        if remove_final:
+            for candidate in (absolute, absolute + ".part"):
+                try:
+                    os.remove(candidate)
+                    removed += 1
+                except OSError:
+                    pass
+
         if removed:
-            repo.log_event(task_id, "已删除未完成的临时文件（%d 个）" % removed)
+            repo.log_event(task_id, "已清理未完成的临时文件（%d 个）" % removed)
         return removed
 
     def _flush_progress(self, task_id):
@@ -838,18 +856,16 @@ class TaskManager:
                 event = self._cancel.get(task_id)
             if event is not None:
                 event.set()
+            # 先等下载线程退出再删文件：Windows 上删除正在写的文件会失败，
+            # 而且线程事后还会往已删的任务上写日志，产生孤儿事件。
+            # cancel() 一直有这个 join，delete() 之前漏了。
+            self._join_pull(task_id, timeout=5.0)
 
-        path = task.save_path
+        # 清理必须在删库之前做：save_path 还在 task 对象上
+        self._cleanup_artifacts(task_id, task, remove_final=delete_files)
+
         repo.delete_task(task_id)
         registry.drop(task_id)
-
-        if delete_files and path:
-            import os
-            for candidate in (path, path + ".part"):
-                try:
-                    os.remove(candidate)
-                except OSError:
-                    pass
 
     def kick(self):
         if self._scheduler is not None:

@@ -370,6 +370,11 @@ def partial_paths(target):
         if name == prefix + ".part":
             found.append(os.path.join(folder, name))
             continue
+        # _merge 写的是 <目标>.merging。合并中途崩掉会留下残骸，
+        # 不在名单里的话它永远没人清，还会出现在文件列表里。
+        if name == prefix + ".merging":
+            found.append(os.path.join(folder, name))
+            continue
         if not name.startswith(prefix + ".part"):
             continue
         if name[len(prefix) + 5:].isdigit():
@@ -520,6 +525,11 @@ class LinkSource:
         self._refresh = refresh
         self._generation = 0
         self._lock = threading.Lock()
+        # 单独一把"刷新锁"：网络调用必须在 _lock 之外做。
+        # 原来在 _lock 里调 _refresh()：一次刷新（网盘解析 + token 重试，
+        # 可能 15~30 秒）期间所有 worker 都堵在 get()/generation() 上，
+        # 整个下载停摆；而且堵在锁上的线程不响应取消。
+        self._refresh_lock = threading.Lock()
         self._refreshes = 0
 
     def get(self):
@@ -542,6 +552,12 @@ class LinkSource:
         """换一条新链接。别人已经换过了就直接用新的，避免重复请求。
 
         返回 (新链接, 是否真的刷新了)。
+
+        双检锁：
+          1. 先在 _lock 里看一眼代际 —— 别人刷过就直接返回（快路径）；
+          2. 拿 _refresh_lock 串行化真正的刷新（同一时刻只有一个线程问网盘）；
+          3. 进锁后再确认一次代际 —— 排队期间别人可能已经刷完了。
+        _refresh() 在**任何锁之外**调用，get()/generation() 永不等网络。
         """
         with self._lock:
             if self._generation != seen_generation:
@@ -549,8 +565,22 @@ class LinkSource:
             if self._refresh is None:
                 return self._url, False
 
-            new_url = self._refresh()
-            if new_url:
+        with self._refresh_lock:
+            with self._lock:
+                if self._generation != seen_generation:
+                    return self._url, False       # 排队期间别人刷好了
+
+            try:
+                new_url = self._refresh()
+            except Exception:
+                # 回调抛异常 == 刷新失败。原来会从 except _LinkExpired 一路
+                # 穿透、整个下载立刻非正常失败；这里降级成"没刷成"，
+                # 交给上层按分片重试预算处理。
+                new_url = ""
+
+            with self._lock:
+                if not new_url:
+                    return self._url, False
                 self._url = new_url
                 self._generation += 1
                 self._refreshes += 1

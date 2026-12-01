@@ -15,6 +15,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -55,12 +56,29 @@ def _column_names(url: str, table: str):
 
 
 def _base_revision(cfg):
-    from alembic.script import ScriptDirectory
-
     try:
         return ScriptDirectory.from_config(cfg).get_base()
     except Exception:
         return None
+
+
+def _known_revision_markers():
+    """从最新往旧排的"结构特征 → 对应版本"清单。
+
+    stamp 时不能一律 stamp head：老库可能停在中间某个版本，跳过的迁移
+    就永远不会补上（比如停在 BT 时代的老库没有 cloud / remote 的列，
+    stamp head 之后一 INSERT 就报 no such column，所有接口 500）。
+    """
+    return (
+        # head：有 FTP/SFTP 的服务器表 + 任务上的 remote_server_id
+        ("d7a1f2c93e10",
+         lambda tables, cols: "remote_servers" in tables and "remote_server_id" in cols),
+        # 网盘时代
+        ("c3e5a71d4b28",
+         lambda tables, cols: "cloud_accounts" in tables and "cloud_account_id" in cols),
+        # BT 时代
+        ("b9b9d9859f3c", lambda tables, cols: "info_hash" in cols),
+    )
 
 
 def ensure_schema(url=None) -> str:
@@ -70,10 +88,9 @@ def ensure_schema(url=None) -> str:
     1. 空库 → 从头跑迁移
     2. 已经有 alembic_version → 正常 upgrade
     3. 有表但没有 alembic_version（create_all 时代的老库）→
-       这里不能一律 stamp head。如果它缺 BT 字段，stamp head 会把
-       新增列的迁移直接跳过，库里就少了字段。所以要按实际列判断：
-       已经有 info_hash 说明结构是新的，stamp head；
-       否则先钉在基线版本，再把后续迁移补上。
+       按**实际结构**判断它停在哪个版本：stamp 到那个版本，再把后面的迁移补上。
+       只判断"有没有 info_hash"是不够的 —— 那只证明它到了 BT 时代，
+       后面的 cloud / remote 迁移会被 stamp head 直接跳过。
     """
     url = url or database_url()
     cfg = alembic_config(url)
@@ -88,10 +105,16 @@ def ensure_schema(url=None) -> str:
         command.upgrade(cfg, "head")
         return "upgraded"
 
-    # 老库（create_all 建的）
-    if "info_hash" in _column_names(url, "tasks"):
-        command.stamp(cfg, "head")
-        return "stamped"
+    # 老库（create_all 建的）：先认它停在哪个版本
+    columns = _column_names(url, "tasks")
+    for revision, matches in _known_revision_markers():
+        if matches(tables, columns):
+            if revision == _head_revision(cfg):
+                command.stamp(cfg, "head")
+                return "stamped"
+            command.stamp(cfg, revision)
+            command.upgrade(cfg, "head")
+            return "stamped+upgraded"
 
     base = _base_revision(cfg)
     if base:
@@ -101,3 +124,11 @@ def ensure_schema(url=None) -> str:
 
     command.stamp(cfg, "head")
     return "stamped"
+
+
+def _head_revision(cfg):
+    """当前迁移链的 head 版本号。"""
+    try:
+        return ScriptDirectory.from_config(cfg).get_current_head()
+    except Exception:
+        return None

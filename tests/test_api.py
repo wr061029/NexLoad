@@ -248,3 +248,29 @@ def test_theme_color_rejects_bad_id(client):
     login(client)
     r = client.put("/api/settings", json={"values": {"theme_color": "Not A Color!"}})
     assert r.status_code == 400
+
+
+def test_zero_means_unlimited_for_flagged_keys(client):
+    """这几个键的 0 有语义：不能被 max(1) 抬成 1。
+
+    bt_upload_limit_kb = 0 表示不限速。被抬成 1 的后果是上行几乎为零，
+    BT 换不到下载 —— 用户只会看到"网速正常但 BT 永远下不动"。
+    """
+    login(client)
+
+    for key in ("bt_upload_limit_kb", "retries", "mail_batch_window"):
+        r = client.put("/api/settings", json={"values": {key: 0}})
+        assert r.status_code == 200, r.text
+        assert r.json()[key] == 0, "%s 的 0 被吞掉了" % key
+
+
+def test_positive_only_keys_still_clamped(client):
+    """并发/线程数这类没有 0 语义，仍然至少 1。"""
+    login(client)
+
+    r = client.put("/api/settings", json={"values": {"threads": 0}})
+    assert r.json()["threads"] == 1
+
+    r = client.put("/api/settings", json={"values": {"bt_upload_limit_kb": -5}})
+    assert r.json()["bt_upload_limit_kb"] == 0
+

@@ -211,3 +211,37 @@ def test_upload_rejects_parent_segments(fake, tmp_path):
     with pytest.raises(CloudError) as exc:
         baidu.upload(dict(CRED), str(sample), remote_dir="/apps/../../etc")
     assert ".." in str(exc.value)
+
+
+# ---------------------------------------------------------------- 缓存键隔离
+
+def test_token_cache_is_per_account():
+    """两个账号共用同一个开放平台应用时，token 缓存不能串。
+
+    只按 app_key 做缓存键的话：A 刷新后缓存里是 A 的 access_token，
+    B 的凭据过期时命中缓存，就会以 A 的身份读网盘。
+    """
+    a = {"app_key": "shared-app", "account_marker": "acct-1"}
+    b = {"app_key": "shared-app", "account_marker": "acct-2"}
+    again = {"app_key": "shared-app", "account_marker": "acct-1"}
+
+    assert baidu._cache_key(a) != baidu._cache_key(b), "不同账号必须分开缓存"
+    assert baidu._cache_key(a) == baidu._cache_key(again), "同一账号键要稳定"
+
+
+def test_call_with_writes_account_marker(client):
+    """call_with 要把稳定的账号标识写进凭据并落库。"""
+    import json
+
+    from app.cloud import call_with
+    from app.cloud.base import dump_credential
+    from app.db import repository as repo
+
+    account_id = repo.create_cloud_account(
+        "baidu", "test-account", dump_credential(dict(GOOD_CRED)))
+    account = repo.get_cloud_account(account_id)
+
+    call_with(account, lambda cred: cred.get("account_marker"))
+
+    stored = json.loads(repo.get_cloud_account(account_id).credential)
+    assert stored.get("account_marker") == "acct-%d" % account_id

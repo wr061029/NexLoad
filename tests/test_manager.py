@@ -182,6 +182,33 @@ def test_env_trust_proxy_controls_xff(client, monkeypatch):
     store.put("access_mode", "any")
 
 
+def test_xff_spoofing_cannot_bypass_whitelist(client, monkeypatch):
+    """客户端自带 XFF 不能顶替真实来源。
+
+    nginx 的 $proxy_add_x_forwarded_for 是"追加"语义，所以真实来源在链尾。
+    如果后端读链首，公网来的请求只要自己写一个 `X-Forwarded-For: 10.1.2.3`
+    就能通过 private/custom 网段白名单，登录限速也能靠轮换伪造值绕过。
+    """
+    from app.core import settings_store as store
+
+    login(client)
+    store.put("access_cidrs", "10.0.0.0/8")
+    store.put("access_mode", "custom")
+    monkeypatch.setenv("NEXLOAD_TRUST_PROXY", "1")
+
+    # 伪造内网地址顶在最前，真实来源（公网）在最后 → 必须拒
+    r = client.get("/api/tasks",
+                   headers={"X-Forwarded-For": "10.1.2.3, 8.8.8.8"})
+    assert r.status_code == 403, "伪造链首的内网 IP 不该通过白名单"
+
+    # 反过来：真实来源是内网、前面是多级代理 → 放行
+    r = client.get("/api/tasks",
+                   headers={"X-Forwarded-For": "8.8.8.8, 10.1.2.3"})
+    assert r.status_code == 200
+
+    store.put("access_mode", "any")
+
+
 # ------------------------------------------------------------------ 选源落库
 
 def test_source_name_is_persisted(client, server_factory):
@@ -290,4 +317,27 @@ def test_pause_stops_progress(client, server_factory):
     assert first > 0, "暂停时应该已经下了一些字节"
     assert first == second, "暂停后进度还在涨：%d -> %d" % (first, second)
     client.post("/api/tasks/%d/cancel" % task_id)
+
+def test_fail_now_does_not_fake_start(client):
+    """排队阶段直接判失败时，不能先伪造一次 start。
+
+    伪造出来的 queued→downloading 事件和 started_at 会让人误以为任务真的跑过。
+    """
+    from app.core.task_manager import manager
+    from app.db import repository as repo
+
+    login(client)
+    task_id = repo.create_task(source_url="http://example.invalid/bad.bin",
+                               name="bad.bin", protocol="bt", status="queued")
+
+    manager._fail_now(task_id, "种子内容损坏")
+
+    task = repo.get_task(task_id)
+    assert task.status == "failed"
+    assert "种子内容损坏" in (task.error or "")
+    assert task.started_at is None, "失败的任务不该有 started_at"
+
+    messages = [e.message for e in repo.list_events(task_id)]
+    assert not any("-> downloading" in m for m in messages), \
+        "产生了假的 downloading 事件: %s" % messages
 

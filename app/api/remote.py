@@ -342,8 +342,10 @@ def create_upload(server_id: int, body: UploadIn):
 
     remote_dir = (body.remote_dir or row.base_path or "/").strip() or "/"
 
-    job = remote_uploads.start(row.id, str(target), remote_dir)
-    return job
+    try:
+        return remote_uploads.start(row.id, str(target), remote_dir)
+    except RemoteError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/uploads/{job_id}")

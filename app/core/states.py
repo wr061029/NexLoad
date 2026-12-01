@@ -42,6 +42,10 @@ TRANSITIONS = {
     (Status.QUEUED.value, "start"): Status.DOWNLOADING.value,
     (Status.QUEUED.value, "pause"): Status.PAUSED.value,
     (Status.QUEUED.value, "cancel"): Status.CANCELLED.value,
+    # 排队阶段也可能失败（种子内容损坏、磁力解析失败在 start 之前就报错）。
+    # 没有这条的话调用方只能"先伪造一次 start 再 fail"，事件日志里会出现
+    # 假的 queued→downloading 和假的 started_at。
+    (Status.QUEUED.value, "fail"): Status.FAILED.value,
 
     (Status.DOWNLOADING.value, "finish"): Status.COMPLETED.value,
     (Status.DOWNLOADING.value, "fail"): Status.FAILED.value,
@@ -67,6 +71,10 @@ TRANSITIONS = {
 
     (Status.SEEDING.value, "pause"): Status.PAUSED.value,
     (Status.SEEDING.value, "cancel"): Status.CANCELLED.value,
+    # 做种途中出错也要能落到 failed。没有这条的话 _bt_error 的 fail 被
+    # _safe_transition 吞掉，任务永远卡在 seeding、又不在 _bt_running 里，
+    # 直到重启 recover 才动。
+    (Status.SEEDING.value, "fail"): Status.FAILED.value,
 
     # BT 专用：torrent 会在"校验 / 传输 / 做种"之间来回切换。
     # 这些不是用户操作，是 libtorrent 报上来的客观状态。

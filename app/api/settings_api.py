@@ -37,6 +37,14 @@ INT_KEYS = (
     "mail_port", "mail_batch_window",
 )
 
+# 这几个键的 0 是有语义的，不能被 max(1) 抬成 1：
+#   bt_upload_limit_kb = 0  → 不限速（settings_store 的注释就是这么写的）
+#   retries            = 0  → 不重试
+#   mail_batch_window  = 0  → 尽快合并发送
+# 一律 max(1) 的后果很难查：用户设了 0（想不限速），实际被写成 1 KB/s，
+# 上行几乎为零 → BT 换不到下载 → 表现为"网速正常但 BT 永远下不动"。
+INT_KEYS_MIN_0 = ("bt_upload_limit_kb", "retries", "mail_batch_window")
+
 BOOL_KEYS = ("bt_dht", "bt_seed_after_finish", "trust_proxy",
              "mail_enabled", "mail_on_complete", "mail_on_fail")
 
@@ -117,7 +125,13 @@ def update_settings(body: SettingsUpdate):
         values["theme_background"] = background
 
     for key, value in values.items():
-        if key in INT_KEYS:
+        if key in INT_KEYS_MIN_0:
+            try:
+                # 0 有语义（不限速 / 不重试 / 尽快合并），只挡住负数
+                values[key] = max(0, int(value))
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="%s 必须是整数" % key)
+        elif key in INT_KEYS:
             try:
                 values[key] = max(1, int(value))
             except (TypeError, ValueError):

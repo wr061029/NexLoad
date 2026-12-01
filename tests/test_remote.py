@@ -317,7 +317,7 @@ def test_upload_file_to_ftp(client, ftp_server, ftp_root, tmp_path):
     deadline = time.time() + 30
     while time.time() < deadline:
         job = client.get("/api/remote/uploads/%s" % job_id).json()
-        if job["status"] != "running":
+        if job["status"] != "uploading":
             break
         time.sleep(0.1)
 

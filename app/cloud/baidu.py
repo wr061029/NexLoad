@@ -61,14 +61,20 @@ _tokens = TokenCache()
 
 
 def _cache_key(cred):
-    """缓存键只用 app_key，**不要**带上 refresh_token。
+    """缓存键 = app_key + 账号标识，**不要**带上 refresh_token。
 
-    百度每次换 token 都会返回一个新的 refresh_token，如果把令牌也算进键，
-    键每换一次就变一次，缓存永远命不中 —— 于是每个请求都去换一次 token，
-    很快就触发百度的风控（实测报 "Trigger security policy"）。
-    同一个应用下的令牌本来就该复用。
+    为什么要账号标识：两个账号可以共用同一个开放平台应用（一家人共用一个
+    注册应用很常见）。只按 app_key 做键，两账号会命中同一份缓存 —— A 刷新后
+    缓存里是 A 的 access_token，B 的凭据过期时走缓存，就会以 A 的身份
+    列目录/下载/上传，读到别人的网盘。
+
+    为什么不能带 refresh_token：百度每次换 token 都会返回一个新的，
+    把它算进键会导致"键每次都变 → 缓存永远命不中 → 每个请求都换一次 token"，
+    很快就会触发百度的风控（实测报 "Trigger security policy"）。
+    账号标识不随 token 轮换，两个要求都满足。
     """
-    return hashlib.sha256(str(cred.get("app_key", "")).encode()).hexdigest()[:16]
+    raw = "%s|%s" % (cred.get("app_key", ""), cred.get("account_marker", ""))
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
 def _require(cred):

@@ -11,7 +11,7 @@ from sqlalchemy import (
     BigInteger, Boolean, Column, DateTime, ForeignKey, Index, Integer,
     LargeBinary, String, Text,
 )
-from sqlalchemy.orm import DeclarativeBase, relationship
+from sqlalchemy.orm import DeclarativeBase, deferred, relationship
 from sqlalchemy.sql import func
 
 
@@ -61,10 +61,16 @@ class Task(Base):
     info_hash = Column(String(40), nullable=False, default="", index=True)
     # 磁力链接原文（用 .torrent 添加时为空）
     magnet = Column(Text, nullable=False, default="")
-    # .torrent 原始字节。重启后靠它把种子重新挂回去
-    torrent_blob = Column(LargeBinary, nullable=True)
+    # .torrent 原始字节。重启后靠它把种子重新挂回去。
+    #
+    # deferred：这两列可能有几 MB（.torrent + resume data），而它们只在
+    # "恢复任务"时才需要。不 defer 的话，每一次 select(Task) 都会把它们
+    # 一起搬进内存再丢掉 —— WS 快照每 0.3s 一次、调度器每 2s 一次，
+    # BT 任务一多，界面就莫名变卡。defer 之后只有显式访问属性时
+    # 才单独发一条 SELECT（repo.get_blobs 正好在 session 内读，无需改）。
+    torrent_blob = deferred(Column(LargeBinary, nullable=True))
     # libtorrent 的 resume data（续传元信息），暂停/退出时写入
-    resume_blob = Column(LargeBinary, nullable=True)
+    resume_blob = deferred(Column(LargeBinary, nullable=True))
     # 种子里的文件数，界面显示「共 N 个文件」
     file_count = Column(Integer, nullable=False, default=0)
     # 实时的 peer / 种子数，用来回答"为什么慢"

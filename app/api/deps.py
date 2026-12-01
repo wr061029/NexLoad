@@ -59,11 +59,17 @@ def client_ip(request):
 
     只有 trust_proxy 打开时才看 X-Forwarded-For —— Docker 里 uvicorn 只绑
     127.0.0.1、由 nginx 转发，这时 XFF 是可信的。
+
+    **取链尾而不是链首**：nginx 的 `$proxy_add_x_forwarded_for` 是"追加"语义，
+    客户端自带 `X-Forwarded-For: 10.1.2.3` 时会变成 `10.1.2.3, <真实IP>`。
+    取链首就等于取客户端可控的值 —— private 模式下伪造这个头就能通过网段白名单，
+    登录限速也能靠轮换伪造值绕过。取链尾才是"自己这层代理写进去的真实来源"。
+    （docker/nginx.conf 已改成覆盖式 `$remote_addr`，两处互为保险。）
     """
     if trust_proxy():
         forwarded = request.headers.get("x-forwarded-for", "")
         if forwarded:
-            return forwarded.split(",")[0].strip()
+            return forwarded.split(",")[-1].strip()
     client = getattr(request, "client", None)
     if client and client.host:
         return client.host

@@ -23,6 +23,11 @@ from app.remote.base import RemoteError, load_credential, join_path
 PROTOCOL = "sftp"
 
 CONNECT_TIMEOUT = 15
+
+# 单次操作允许的最长"无数据"时间。SFTP 传大文件是连续出数据的，
+# 60 秒一个字节都没有必然是链路已经死了（详见 _connect 里的说明）。
+SFTP_OP_TIMEOUT = 60
+
 CHUNK = 256 * 1024
 
 
@@ -104,6 +109,14 @@ def _connect(server):
     except Exception as exc:                         # noqa: BLE001
         client.close()
         raise RemoteError("打不开 SFTP 子系统：%s" % exc)
+
+    # paramiko 的 connect(timeout=15) 只管 TCP 握手和 banner，
+    # 之后 open_sftp/listdir/read 都走 channel，**没有任何超时**。
+    # 一条"连上了但不再说话"的连接会让下载线程永久阻塞：
+    # cancel_event 只在两次 read 之间检查，卡死的 recv 永不返回 →
+    # 取消没反应 → 线程变僵尸 → 永久占一个并发槽（pull 只有 2 个，
+    # 两个僵尸就能把队列饿死，重启前无解）。
+    sftp.get_channel().settimeout(SFTP_OP_TIMEOUT)
 
     return client, sftp
 

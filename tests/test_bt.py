@@ -141,6 +141,34 @@ def test_magnet_metadata_timeout_fails(client):
     assert "元数据" in done["error"]
 
 
+def test_magnet_timeout_removes_torrent_from_session(client):
+    """元数据超时后必须把种子从 libtorrent 里摘掉，不能留僵尸。
+
+    只 pop 簿记（改动前的写法）有三层后果：
+      1. 种子留在 session 里，永久占 connections_limit、一直 announce；
+      2. 上层超时回调再调 remove() 时已经查不到 handle，摘不掉；
+      3. 用户点重试 → 同一 info_hash 重复添加 → 报错，
+         等于这个磁力链在本进程内被判死刑。
+    """
+    from app.core import settings_store as store
+    from app.core.task_manager import manager
+
+    manager.stop_bt()
+    store.put("bt_metadata_timeout", 0)
+
+    login(client)
+    info_hash = "e" * 40
+    r = client.post("/api/tasks", json={
+        "url": "magnet:?xt=urn:btih:%s&dn=zombie" % info_hash})
+    assert r.status_code == 201
+    task_id = r.json()["id"]
+
+    done = wait_task(client, task_id, {"failed", "cancelled"}, timeout=40)
+    assert done["status"] == "failed"
+
+    engine = manager.bt()
+    assert engine.is_known(task_id) is False, "超时后任务仍然挂在 libtorrent 上"
+    assert engine.session.get_torrents() == [], "超时后种子留在了 session 里（僵尸）"
 def test_magnet_uses_display_name_and_stores_info_hash(client):
     """磁力任务要存 info_hash（去重/诊断用），名字取 dn= 而不是整条链接。"""
     login(client)
