@@ -23,7 +23,8 @@ BASE = pathlib.Path(os.environ.get("TEMP", "/tmp")) / "nexload-release"
 # 每次用全新的暂存目录：Windows 上 rmtree 经常因为只读属性/占用删不掉，
 # 残留的旧文件会让 copy2 报 Permission denied（踩过两次）
 STAGE = BASE / ("release-%d" % int(time.time()))
-OUT = ROOT / "NexLoad-v0.1.zip"
+# 产物放项目外：项目目录里只留源码和环境，发布包统一在 ../NexLoad-release
+OUT = ROOT.parent / "NexLoad-release" / "NexLoad-v0.1.zip"
 PREFIX = "NexLoad-v0.1"
 
 # 整个目录纳入
@@ -81,6 +82,7 @@ def build():
     # 启动说明由脚本生成，保证里面的版本号和命令是当前的
     (package / "启动说明.txt").write_text(STARTUP, encoding="utf-8")
 
+    OUT.parent.mkdir(parents=True, exist_ok=True)
     if OUT.exists():
         OUT.unlink()
 
