@@ -43,13 +43,20 @@ export function isProbing(task: TaskItem): boolean {
   return task.status === 'downloading' && task.phase === 'probing'
 }
 
+/** B 站任务下完两条流后 ffmpeg 在合并：字节不动，但不是卡住 */
+export function isMerging(task: TaskItem): boolean {
+  return task.status === 'downloading' && task.phase === 'merging'
+}
+
 export function statusText(task: TaskItem): string {
   if (isProbing(task)) return '探测中'
+  if (isMerging(task)) return '合并中'
   return STATUS_TEXT[task.status] || task.status
 }
 
 export function statusDot(task: TaskItem): string {
   if (isProbing(task)) return 'waiting'
+  if (isMerging(task)) return 'running'
   return STATUS_DOT[task.status] || 'paused'
 }
 

@@ -1,4 +1,5 @@
 import type {
+  BiliPreview,
   CloudAccount,
   CloudListing,
   CloudProvider,
@@ -82,6 +83,13 @@ export const api = {
     }),
 
   listTasks: () => request<{ items: TaskItem[] }>('/api/tasks'),
+
+  /** 只解析不下载：给「B 站视频下载」页做预览用 */
+  biliProbe: (url: string, page = 1) =>
+    request<BiliPreview>('/api/bili/probe', {
+      method: 'POST',
+      body: JSON.stringify({ url, page }),
+    }),
 
   getTask: (id: number) => request<TaskItem>(`/api/tasks/${id}`),
 

@@ -87,6 +87,38 @@ class BiliError(Exception):
 # 用户在添加任务的那一刻就该立刻看到任务，而不是等一次接口往返。
 BILI_HOSTS = ("bilibili.com", "b23.tv", "bili2233.cn")
 
+# 从"分享文案"里抠链接。B 站 App 复制出来的是一整段：
+# 【标题】 https://b23.tv/xxxx 复制打开...
+# 所以不能把整段当 URL 去请求，也不能按空白硬切（中文文案里没有空格）。
+URL_RE = re.compile(
+    r"https?://[^\s\u4e00-\u9fff，。！？；：、（）【】《》“”‘’]+", re.I)
+
+
+def extract(text):
+    """从任意粘贴内容里抠出"B 站能用的那个标识"。
+
+    三种形态：完整链接、b23 短链、裸 BV/av 号。
+    抠不出来就原样返回，让 parse_input 去报它自己的错。
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return ""
+
+    match = URL_RE.search(raw)
+    if match:
+        # 句末的英文标点不属于链接
+        return match.group(0).rstrip(".,;:!?)]}>'\"")
+
+    match = re.search(r"BV[0-9A-Za-z]{10}", raw)
+    if match:
+        return match.group(0)
+
+    match = re.search(r"(?<![0-9A-Za-z])av\d{1,12}(?![0-9])", raw, re.I)
+    if match:
+        return match.group(0)
+
+    return raw
+
 
 def looks_like(text):
     """这个输入该不该交给 B 站引擎。
@@ -97,7 +129,7 @@ def looks_like(text):
     域名必须按主机名比，不能 `"bilibili.com" in url`：那样
     `https://example.com/?ref=bilibili.com` 和 `notbilibili.com` 都会被误判。
     """
-    raw = (text or "").strip()
+    raw = extract(text)
     if not raw:
         return False
 
@@ -124,7 +156,7 @@ def parse_input(text):
     支持：BV 号、av 号、完整链接、b23.tv 短链（要跟一次跳转）、带 ?p=3 的分P。
     番剧明确拒绝 —— 它走 PGC 接口，是另一套响应结构。
     """
-    raw = (text or "").strip()
+    raw = extract(text)
     if not raw:
         raise BiliError("没给链接或 BV 号")
 
@@ -380,6 +412,9 @@ def probe(text, page=1, qn=None, cookie="", session=None):
         "cid": cid,
         "title": title,
         "part_title": part_title,
+        # 封面图：B 站给的是 http，换成 https 免得浏览器报混合内容
+        "cover": (view.get("pic") or "").replace("http://", "https://"),
+        "author": ((view.get("owner") or {}).get("name") or "").strip(),
         "page": index,
         "page_count": len(pages),
         "duration": view.get("duration"),
@@ -403,6 +438,50 @@ def probe(text, page=1, qn=None, cookie="", session=None):
         # 未登录拿到 480P 时明确告诉用户，而不是让人以为代码选错了档
         "quality_capped": int(video.get("id") or 0) < wanted,
     }
+
+
+def _duration_text(seconds):
+    """秒 → 3:32 / 1:02:03。拿不到就空串，界面上不显示。"""
+    try:
+        total = int(seconds or 0)
+    except (TypeError, ValueError):
+        return ""
+    if total <= 0:
+        return ""
+
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return "%d:%02d:%02d" % (hours, minutes, secs)
+    return "%d:%02d" % (minutes, secs)
+
+
+def preview(text, page=1, qn=None, cookie="", session=None):
+    """给"下载前先看一眼"用的解析：标题、画质、两条流的大小。
+
+    比 probe 多两次 HEAD（Range: bytes=0-0），换来界面上能显示
+    "视频 19.9MB / 音频 5.2MB / 合计 25.1MB" —— 点下载前就知道要下多少。
+    返回里刻意**不带两条流的真实地址**：地址两小时就过期，界面存它没有意义，
+    下载时任务层会重新解析一次拿新鲜的。
+    """
+    media = probe(text, page=page, qn=qn, cookie=cookie, session=session)
+    headers = cdn_headers()
+
+    video_size = _probe_size(media["video"]["url"], headers, session)
+    audio_url = (media.get("audio") or {}).get("url") or ""
+    audio_size = _probe_size(audio_url, headers, session) if audio_url else 0
+
+    result = dict(media)
+    result.pop("video", None)
+    result.pop("audio", None)
+    result.update({
+        "video_size": video_size,
+        "audio_size": audio_size,
+        "total_size": video_size + audio_size,
+        "duration_text": _duration_text(media.get("duration")),
+        "ffmpeg_ready": find_ffmpeg() is not None,
+    })
+    return result
 
 
 # --------------------------------------------------------------------- 合并

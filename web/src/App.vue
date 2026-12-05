@@ -22,6 +22,7 @@ const showChrome = computed(() => route.name !== 'login')
 const TITLES: Record<string, string> = {
   dashboard: '总览',
   tasks: '下载任务',
+  bili: 'B 站视频下载',
   files: '文件管理',
   cloud: '网盘下载',
   settings: '设置',
@@ -95,6 +96,10 @@ async function logout() {
         <router-link to="/cloud" class="nav-item">
           <NavIcon class="nav-icon-svg" name="cloud" />
           <span class="nav-text">网盘下载</span>
+        </router-link>
+        <router-link to="/bili" class="nav-item">
+          <NavIcon class="nav-icon-svg" name="bili" />
+          <span class="nav-text">B 站视频下载</span>
         </router-link>
         <router-link to="/settings" class="nav-item">
           <NavIcon class="nav-icon-svg" name="settings" />

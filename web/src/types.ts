@@ -39,6 +39,33 @@ export interface TaskEvent {
   message: string
 }
 
+/* ---------------- B 站 ---------------- */
+
+export interface BiliPreview {
+  bvid: string | null
+  aid: number | null
+  title: string
+  author: string
+  cover: string
+  part_title: string
+  page: number
+  page_count: number
+  /** 秒 */
+  duration: number
+  /** 3:32 / 1:02:03 */
+  duration_text: string
+  quality: number
+  quality_name: string
+  /** 未登录会被服务端降到 480P */
+  quality_capped: boolean
+  codec: string
+  video_size: number
+  audio_size: number
+  total_size: number
+  /** 没有 ffmpeg 就合不了音视频，下载按钮应该拦住 */
+  ffmpeg_ready: boolean
+}
+
 export interface Settings {
   access_mode: 'private' | 'any' | 'custom'
   access_cidrs: string

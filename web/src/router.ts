@@ -16,6 +16,7 @@ const router = createRouter({
       component: () => import('./views/DashboardView.vue'),
     },
     { path: '/tasks', name: 'tasks', component: () => import('./views/TasksView.vue') },
+    { path: '/bili', name: 'bili', component: () => import('./views/BiliView.vue') },
     { path: '/files', name: 'files', component: () => import('./views/FilesView.vue') },
     { path: '/cloud', name: 'cloud', component: () => import('./views/CloudView.vue') },
     { path: '/remote', name: 'remote', component: () => import('./views/RemoteView.vue') },
