@@ -34,6 +34,11 @@ MAX_ARCHIVE_BYTES = 32 * 1024 * 1024 * 1024
 # 混进文件列表只会让用户以为下载目录里多了奇怪的东西。
 HIDDEN_DIRS = {CACHE_DIRNAME, BILI_WORK_DIRNAME}
 
+# 合并/上传过程中的中间文件：<目标>.merging、<目标>.uploading。
+# 它们只在任务运行的那几秒~几分钟存在，合并成功后会改名成正式文件。
+# 显示出来只会让用户以为"下载的文件名多了个后缀"。
+TEMP_SUFFIXES = (".merging", ".uploading")
+
 
 def _root():
     return Path(store.get("download_dir")).resolve()
@@ -125,6 +130,9 @@ def list_files(path: str = Query("", description="相对下载根目录的路径
     try:
         for entry in target.iterdir():
             if entry.name in HIDDEN_DIRS:
+                continue
+            if entry.name.endswith(TEMP_SUFFIXES):
+                # 正在合并 / 上传的中间文件，不是用户的文件
                 continue
             try:
                 items.append(_entry(entry))

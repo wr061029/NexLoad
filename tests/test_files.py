@@ -52,6 +52,23 @@ def test_lists_files_and_dirs(client, tmp_path):
     assert file_item["mtime"] > 0
 
 
+def test_temp_merge_files_are_hidden(client, tmp_path):
+    """合并/上传中的 <目标>.merging、<目标>.uploading 不是用户文件，别列出来。
+
+    它们是任务运行时的中间文件，合并成功后会被改名成正式文件；
+    显示出来只会让人以为"下载的文件名多了个后缀"。
+    """
+    make_files(tmp_path, "a.iso", "a.iso.merging", "b.bin.uploading", "keep.txt")
+    login(client)
+
+    names = [item["name"] for item in client.get("/api/files").json()["items"]]
+
+    assert "a.iso" in names
+    assert "keep.txt" in names
+    assert "a.iso.merging" not in names
+    assert "b.bin.uploading" not in names
+
+
 def test_root_path_is_empty_string(client, tmp_path):
     """根目录的 path 必须是空字符串：前端靠它判断"在不在根"，
     返回 "." 会让面包屑多出一级、上一级按钮也可用。"""

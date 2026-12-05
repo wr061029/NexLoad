@@ -471,7 +471,7 @@ web/                     Vue 3 前端工程
   src/ws.ts              WebSocket 进度 + 自动重连
   src/store.ts           极简全局状态
   src/views/             登录 / 任务 / 设置
-tests/                   392 个测试，全部走本地假服务器
+tests/                   393 个测试，全部走本地假服务器
 scripts/smoke.py         端到端冒烟测试
 scripts/check_contract.py 前后端字段契约检查
 ```
