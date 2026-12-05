@@ -15,7 +15,6 @@ vi.mock('../../api', () => ({
     status = 0
   },
   api: {
-    listTasks: vi.fn(),
     biliProbe: vi.fn(),
     biliTasks: vi.fn(),
     createTask: vi.fn(),
@@ -23,7 +22,6 @@ vi.mock('../../api', () => ({
 }))
 
 import { api } from '../../api'
-import { state } from '../../store'
 import BiliView from '../BiliView.vue'
 
 const mocked = api as unknown as Record<string, ReturnType<typeof vi.fn>>
@@ -79,8 +77,6 @@ function findButton(wrapper: ReturnType<typeof mountView>, label: string) {
 describe('BiliView', () => {
   beforeEach(() => {
     push.mockClear()
-    state.tasks = []
-    mocked.listTasks.mockResolvedValue({ items: [] })
     mocked.biliProbe.mockResolvedValue(preview())
     mocked.biliTasks.mockResolvedValue({ created: 2, skipped: 0, ids: [1, 2] })
     mocked.createTask.mockResolvedValue({ id: 1 })

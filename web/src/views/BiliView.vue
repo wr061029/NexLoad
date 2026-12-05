@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Download, Refresh } from '@element-plus/icons-vue'
 
 import { api, ApiError } from '../api'
-import { state } from '../store'
-import { ACTIVE_STATUSES, formatBytes, percent, statusText } from '../taskui'
+import { formatBytes } from '../taskui'
 import type { BiliPreview } from '../types'
 
 const router = useRouter()
@@ -30,26 +29,9 @@ const someSelected = computed(
   () => selected.value.length > 0 && selected.value.length < episodes.value.length,
 )
 
-const biliTasks = computed(() =>
-  state.tasks.filter((t) => t.protocol === 'bili' && ACTIVE_STATUSES.includes(t.status)),
-)
-
 const canStart = computed(
   () => preview.value !== null && preview.value.ffmpeg_ready && !starting.value,
 )
-
-onMounted(() => {
-  loadTasks()
-})
-
-async function loadTasks() {
-  try {
-    const { items } = await api.listTasks()
-    state.tasks = items
-  } catch {
-    /* 列表拉不到不影响解析；任务页会再拉一次 */
-  }
-}
 
 /** 粘贴即解析：用户要的就是"复制一条链接就自动认出视频码" */
 function onPaste() {
@@ -109,7 +91,6 @@ async function startCollection() {
     const skipped = result.skipped ? `，跳过 ${result.skipped} 个已在队列的` : ''
     ElMessage.success(`已添加 ${result.created} 个任务${skipped}`)
     collectionOpen.value = false
-    await loadTasks()
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       router.push({ name: 'login' })
@@ -127,7 +108,6 @@ async function start() {
   try {
     await api.createTask({ url: input.value.trim() })
     ElMessage.success('已加入下载队列，进度会显示在「下载任务」和「总览」')
-    await loadTasks()
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       router.push({ name: 'login' })
@@ -211,21 +191,6 @@ async function start() {
             开始下载
           </el-button>
           <span class="bili-hint">下载后可在「下载任务」里管理</span>
-        </div>
-      </div>
-    </section>
-
-    <section class="panel bili-ongoing">
-      <div class="panel-heading">
-        <h2>正在下载（B 站）</h2>
-      </div>
-      <div v-if="!biliTasks.length" class="empty">还没有正在跑的 B 站任务</div>
-      <div v-else>
-        <div v-for="task in biliTasks" :key="task.id" class="bili-row">
-          <span class="bili-row-name" :title="task.name">{{ task.name }}</span>
-          <span class="bili-row-status">{{ statusText(task) }}</span>
-          <div class="bar bili-row-bar"><span :style="{ width: percent(task) + '%' }" /></div>
-          <span class="bili-row-pct">{{ percent(task).toFixed(1) }}%</span>
         </div>
       </div>
     </section>
@@ -358,48 +323,6 @@ async function start() {
 
 .bili-hint {
   font-size: 12px;
-  color: var(--text-faint);
-}
-
-.bili-ongoing {
-  margin-top: 16px;
-}
-
-.bili-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 2px;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
-  font-size: 13px;
-}
-
-.bili-row:first-child {
-  border-top: none;
-}
-
-.bili-row-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-}
-
-.bili-row-status {
-  flex: 0 0 auto;
-  color: var(--text-faint);
-}
-
-.bili-row-bar {
-  flex: 0 0 180px;
-  height: 6px;
-}
-
-.bili-row-pct {
-  flex: 0 0 56px;
-  text-align: right;
   color: var(--text-faint);
 }
 
