@@ -88,30 +88,16 @@ a {
   background-repeat: no-repeat;
 }
 
-/* 深色主题下的磨砂：压一层暗色玻璃，壁纸只留氛围，不跟正文抢注意力 */
+/* 深色玻璃：整页共用一层。
+ *
+ * 默认壁纸是深蓝→紫的渐变，压到 0.45~0.6 刚好能看见颜色又不会抢正文；
+ * 用户上传的背景也用同一层，所以不管是内置还是自定义，观感一致。
+ * （早期压到 0.9，背景图基本看不见，现在不再那样。）
+ */
 .bg-glass {
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(
-    135deg,
-    rgba(10, 17, 29, 0.9) 0%,
-    rgba(14, 23, 38, 0.86) 45%,
-    rgba(10, 17, 29, 0.92) 100%
-  );
-  -webkit-backdrop-filter: blur(14px) saturate(120%);
-  backdrop-filter: blur(14px) saturate(120%);
-}
-
-/*
- * 用户自己传的背景图要看得见。
- *
- * 默认壁纸是氛围，压 0.9 的暗色玻璃没问题；但用户上传一张图是想看到它，
- * 再压 0.9 就只剩一团糊 —— 之前的实现不管有没有自定义背景都用同一层，
- * 结果"设了背景跟没设一样"。这里在有自定义背景时把玻璃降到 0.5 左右，
- * 模糊也收窄，图能透出来，正文仍然靠面板自己的底色保证可读。
- */
-.shell.custom-bg .bg-glass {
   background: linear-gradient(
     135deg,
     rgba(8, 14, 26, 0.55) 0%,
@@ -120,30 +106,6 @@ a {
   );
   -webkit-backdrop-filter: blur(8px) saturate(125%);
   backdrop-filter: blur(8px) saturate(125%);
-}
-
-/*
- * 侧边栏和顶栏也要跟着变半透明。
- * 原来它们各压一块 0.9 / 0.72 的实心深色，中间内容区却能看见背景图，
- * 两者在 x=216 和顶栏下沿形成硬边 —— 看起来就像"背景分了两层"。
- * 有自定义背景时统一成同一层磨砂，背景才能连成一张整图。
- */
-.shell.custom-bg .sidebar {
-  /* 只加一点点暗色和一条分隔线，不再叠第二层模糊/深色：
-     整屏已经有一层玻璃了，这里再压就是"两层背景"的来源。 */
-  background: rgba(9, 15, 27, 0.18);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-.shell.custom-bg .topbar {
-  /* 无底色、无饱和增强、无下边框：顶栏是 sticky 的，任何一项都会在它
-     下沿留下一条可见的横线，看起来就是"上下分了层"。
-     模糊本身对平滑渐变是透明的，所以顶栏和内容区颜色能对上。 */
-  background: transparent;
-  border-bottom-color: transparent;
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
 }
 
 /* ------------------------------------------------------------------ 骨架 */
@@ -164,10 +126,11 @@ a {
   flex-direction: column;
   gap: 6px;
   padding: 18px 12px;
-  background: rgba(10, 17, 29, 0.9);
+  /* 半透明导航：只留一点点暗色让背景透上来，不再叠第二层模糊 */
+  background: rgba(9, 15, 27, 0.18);
   border-right: 1px solid var(--border);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   z-index: 20;
 }
 
@@ -299,10 +262,11 @@ a {
   gap: 16px;
   height: var(--topbar-h);
   padding: 0 22px;
-  background: rgba(13, 21, 34, 0.72);
-  border-bottom: 1px solid var(--border);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  backdrop-filter: blur(16px) saturate(140%);
+  /* 顶栏同样透明：只靠模糊分隔，避免下沿出现一条深色横线 */
+  background: transparent;
+  border-bottom-color: transparent;
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
 }
 
 .search-box {
