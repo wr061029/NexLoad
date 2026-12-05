@@ -6,6 +6,7 @@
 - **阶段 2 完成**：任务系统 + SQLite + 调度 + FastAPI + 单密码认证 + WebSocket 进度
 - **阶段 3 完成**：Vue 3 前端（登录 / 任务列表 / 设置页 / 实时进度）
 - **阶段 4 完成**：BT / Magnet 下载 + 背景图片更换
+- **新增**：B 站视频下载（`bili` 协议，音视频两条流 + ffmpeg 合并）
 - 已打包验证：单容器 nginx + supervisord（暂不推进）
 
 > **需要 Python 3.12**（libtorrent 没有 3.13+ 的 wheel）。项目 `venv` 已经是 3.12.16。
@@ -16,7 +17,8 @@
 |---|---|---|
 | HTTP / HTTPS | ✅ | 分块多线程、续传、GitHub 镜像加速 |
 | BT / Magnet | ✅ | libtorrent，支持 `.torrent` 上传与磁力链接 |
-| FTP / SFTP | ❌ | 后续 |
+| B 站视频 | ✅ | BV / av / 视频链接、b23.tv 短链；需要 ffmpeg 合并音视频 |
+| FTP / SFTP | ✅ | 单连接顺序下载、续传、FTPS |
 
 ## BT 下载
 
@@ -69,6 +71,25 @@ BT 相关设置项：
 | `bt_connections_limit` | 200 | 全局连接数上限 |
 | `bt_seed_after_finish` | false | 完成后是否继续做种 |
 | `max_tasks_http` / `max_tasks_bt` | 2 / 2 | 分开的并发槽 |
+
+## B 站视频下载
+
+粘贴 BV 号、av 号、视频链接或 b23.tv 短链都能识别，任务名会自动换成视频标题。
+
+- **音视频是两条流**：B 站的 DASH 把画面和声音分开，两条都下完再用
+  `ffmpeg -c copy` 换容器（不转码，画质零损失）。所以**必须有 ffmpeg**：
+  Docker 镜像已内置；本机开发把它放进 PATH 或项目的 `.tools/` 目录
+  （`find_ffmpeg()` 会按这个顺序找）。
+- **没装 ffmpeg 时不会白下**：任务在开始下载前就失败并说明原因，
+  不会先把两条流下完再告诉你合不了。
+- **未登录最高 480P**：接口里的 `accept_quality` 是"有哪些档"，不是"给你哪档"，
+  写 4K 也没用。实际拿到的画质看返回的流 id，任务日志会标出"未登录已降到 480P"。
+- **进度是累计曲线**：视频 + 音频的字节数加在一起算，合并阶段显示「合并中」，
+  不是卡在 100%。
+- **临时文件**在下载目录的 `.bili/<标题>/` 下，合并成功自动删；任务取消/删除时
+  也会清掉。文件管理里不显示这个目录。
+- 不支持：番剧 / 课程（PGC 接口）、4K / 8K / 杜比 / Hi-Res、弹幕与字幕，
+  以及老视频的 FLV / MP4 分段格式。
 
 ## 邮件提醒
 
@@ -202,7 +223,7 @@ npm run build      # 产物在 web/dist，含 TS 类型检查
 
 ```powershell
 cd web
-npm run test      # 23 个组件测试，跑在 jsdom 里
+npm run test      # 104 个测试（9 个文件），跑在 jsdom 里
 ```
 
 用 vitest + @vue/test-utils 把三个页面真的挂载起来，覆盖：模板渲染、按钮点击调用了
@@ -278,6 +299,7 @@ tini (PID 1)
 | `/api/*` | nginx 反代到 uvicorn |
 | `/ws` | nginx 反代并升级 WebSocket，超时 3600s（默认 60s 会掐断空闲连接） |
 | `/uploads/*` | nginx 直接读 `/data/uploads` 卷，只认 png/jpg/webp，其余按二进制下发 |
+| ffmpeg | 镜像内置，B 站任务合并音视频用 |
 
 挂载：
 
@@ -415,6 +437,7 @@ app/
   core/settings_store.py 配置读写 + 缓存
   engines/source.py      镜像源池（按 源+域名 记健康状态）
   engines/http.py        探测 / 分块 / 续传 / 合并 / 校验
+  engines/bili.py        B 站解析（WBI 签名）/ 两流下载 / ffmpeg 合并
   security/password.py   argon2
   security/sessions.py   会话（库里只存 token 的 sha256）
   api/                   deps / auth / tasks / settings / health / ws
@@ -424,7 +447,7 @@ web/                     Vue 3 前端工程
   src/ws.ts              WebSocket 进度 + 自动重连
   src/store.ts           极简全局状态
   src/views/             登录 / 任务 / 设置
-tests/                   92 个测试，全部走本地假服务器
+tests/                   368 个测试，全部走本地假服务器
 scripts/smoke.py         端到端冒烟测试
 scripts/check_contract.py 前后端字段契约检查
 ```
@@ -454,5 +477,5 @@ python scripts/smoke.py
 - 不做限速、代理、Cookie 登录态。
 - 还没接 Alembic：当前用 `create_all` 建表。表结构冻结（阶段 4）时会补基线迁移。
 - 前端打包体积约 1MB（Element Plus 全量引入），局域网内无感。真要减小可以改按需引入。
-- 前端有 23 个组件测试，但**没有视觉回归测试**：布局错位、配色、间距这类问题
+- 前端有 104 个测试，但**没有视觉回归测试**：布局错位、配色、间距这类问题
   机器测不出来，需要人眼看一遍。

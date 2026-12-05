@@ -33,6 +33,7 @@ from app.core.scheduler import Scheduler
 from app.core.task_manager import manager
 from app.db import migrate
 from app.db import session as dbsession
+from app.engines import bili as bili_engine
 from app.security import password as pw
 from app.security import sessions
 from app.web import routes as web_routes
@@ -102,6 +103,12 @@ def create_app(start_scheduler=True):
         metrics.reset()
 
         app.state.scheduler = scheduler
+
+        # B 站任务的音视频是两条流，合并硬依赖 ffmpeg。启动时查一次并说清楚：
+        # 等用户添加了任务、下完 20MB 再报"没找到 ffmpeg"是最糟的时机。
+        if bili_engine.find_ffmpeg() is None:
+            log.warning("没找到 ffmpeg：B 站任务会在下载前直接失败（Docker 镜像已内置）")
+
         log.info("NexLoad %s 就绪", __version__)
 
         yield

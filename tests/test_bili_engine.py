@@ -322,10 +322,14 @@ def test_probe_rejects_page_out_of_range(monkeypatch):
 
 # --------------------------------------------------------------------- 下载
 
-def test_download_without_ffmpeg_keeps_both_streams(tmp_path, streams):
+def test_download_without_ffmpeg_keeps_both_streams(tmp_path, streams, monkeypatch):
     """没有 ffmpeg 不算失败：两条流下好、给出可粘贴的合并命令。"""
     video = streams(b"V" * (256 * 1024))
     audio = streams(b"A" * (64 * 1024))
+
+    # 不能靠"这台机器刚好没装 ffmpeg"：开发机 .tools/ 里放一个，
+    # 这个用例就会自己坏掉。显式钉死找不到。
+    monkeypatch.setattr(bili, "find_ffmpeg", lambda explicit=None: None)
 
     result = bili.download(_media(video.url, audio.url), str(tmp_path),
                            ffmpeg=None)

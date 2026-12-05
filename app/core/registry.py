@@ -15,12 +15,13 @@ _lock = threading.Lock()
 _data = {}
 
 
-def update(task_id, done, total, speed=None):
+def update(task_id, done, total, speed=None, stage=None):
     now = time.time()
     with _lock:
         item = _data.get(task_id)
         if item is None:
-            item = {"done": 0, "total": 0, "speed": 0.0, "at": now, "_t": now, "_b": 0}
+            item = {"done": 0, "total": 0, "speed": 0.0, "stage": "",
+                    "at": now, "_t": now, "_b": 0}
             _data[task_id] = item
 
         # 速度用两次采样估算，比引擎内部即时值平滑
@@ -36,6 +37,25 @@ def update(task_id, done, total, speed=None):
         item["at"] = now
         if speed is not None:
             item["speed"] = speed
+        if stage is not None:
+            item["stage"] = stage
+
+
+def set_stage(task_id, stage):
+    """只改阶段、不动进度。
+
+    B 站任务在"解析 → 下两条流 → 合并"之间切换，合并阶段字节数不再变化，
+    但界面必须显示"合并中"，否则会被当成卡在 100%。
+    """
+    now = time.time()
+    with _lock:
+        item = _data.get(task_id)
+        if item is None:
+            item = {"done": 0, "total": 0, "speed": 0.0, "stage": "",
+                    "at": now, "_t": now, "_b": 0}
+            _data[task_id] = item
+        item["stage"] = stage
+        item["at"] = now
 
 
 def get(task_id):

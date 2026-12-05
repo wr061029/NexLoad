@@ -12,6 +12,7 @@
 """
 
 import os
+import shutil
 import threading
 from datetime import datetime, timedelta, timezone
 
@@ -19,6 +20,7 @@ from app.core import mailer, registry, states
 from app.core.settings_store import get as get_setting
 from app.core.settings_store import get_bool, get_int, get_list
 from app.db import repository as repo
+from app.engines import bili as bili_engine
 from app.engines import bt as bt_engine
 from app.engines import http as engine
 
@@ -26,8 +28,12 @@ from app.engines import http as engine
 DB_WRITE_INTERVAL = 2.0
 
 # 哪些协议走"我们拉"，哪些走"libtorrent 推"
-PULL_PROTOCOLS = ("http", "https", "ftp", "sftp")
+PULL_PROTOCOLS = ("http", "https", "ftp", "sftp", "bili")
 PUSH_PROTOCOLS = ("bt", "magnet")
+
+# 引擎的 stage 标签 → registry 里的阶段名。中文标签是给事件日志看的，
+# 阶段名是给前端看的，两者不要混用。
+BILI_STAGES = {"合并": "merging"}
 
 
 def utcnow():
@@ -40,6 +46,7 @@ class TaskManager:
         self._threads = {}        # task_id -> Thread（pull 引擎）
         self._cancel = {}         # task_id -> threading.Event
         self._bt_running = set()  # 正在由 BTSession 管的任务
+        self._bili_work = {}      # task_id -> B 站引擎的临时工作目录
         self._last_db_write = {}  # task_id -> monotonic 时间
         self._last_bt_stats = {}  # task_id -> (peers, seeds)
         self._scheduler = None
@@ -457,7 +464,9 @@ class TaskManager:
             return
 
         try:
-            if task.remote_server_id:
+            if (task.protocol or "").lower() == "bili":
+                result = self._download_bili(task, cancel_event)
+            elif task.remote_server_id:
                 result = self._download_remote(task, cancel_event)
             elif task.cloud_account_id:
                 result = self._download_cloud(task, cancel_event)
@@ -603,6 +612,100 @@ class TaskManager:
             log=lambda msg: repo.log_event(task_id, msg),
             cancel_event=cancel_event,
         )
+
+    def _download_bili(self, task, cancel_event):
+        """B 站任务：解析 → 两条流 → 合并。
+
+        和 HTTP 任务的差别只在"一条链"变成"三段"：
+        解析要 WBI 签名，两条流复用同一个 http 引擎下载，最后
+        ffmpeg -c copy 换容器。进度是 bili 引擎汇总的一条累积曲线。
+
+        这里刻意不自己拼进度条：引擎已经把"视频 + 音频"的字节数
+        加好了，任务层只负责落库和阶段名，避免两处各算一套。
+        """
+        task_id = task.id
+        dest_dir = task.save_dir or get_setting("download_dir")
+
+        # 没 ffmpeg 就别先下那 20MB：合并是硬依赖，失败原因要在动手前说清
+        ffmpeg = bili_engine.find_ffmpeg()
+        if ffmpeg is None:
+            raise engine.DownloadError(
+                "没找到 ffmpeg：B 站的音频和视频是两条独立的流，必须合并。"
+                "Docker 镜像已内置；本机请把 ffmpeg 放进 PATH 或项目 .tools/ 目录。")
+
+        cookie = get_setting("bili_cookie", "") or ""
+        registry.set_stage(task_id, "probing")
+        repo.log_event(task_id, "解析 B 站视频信息…")
+
+        try:
+            info = bili_engine.probe(task.source_url, cookie=cookie)
+        except bili_engine.BiliError as exc:
+            raise engine.DownloadError("B 站解析失败：%s" % exc)
+
+        name = bili_engine.safe_name(info.get("title") or task.name)
+        if int(info.get("page_count") or 1) > 1:
+            name = "%s-P%d" % (name, int(info.get("page") or 1))
+
+        repo.update_task(task_id, name=name[:255], source_name="bilibili")
+        repo.log_event(
+            task_id,
+            "将要下载：%s（%s %s%s）" % (
+                info.get("title") or name,
+                info.get("quality_name") or "",
+                info.get("codec") or "",
+                # 未登录最高 480P，明说，免得用户以为代码选错档
+                "，未登录已降到 480P" if info.get("quality_capped") else "",
+            ),
+        )
+
+        def on_stage(label):
+            registry.set_stage(task_id, BILI_STAGES.get(label, "downloading"))
+            repo.log_event(task_id, "阶段：%s" % label)
+
+        def on_workdir(path):
+            with self._lock:
+                self._bili_work[task_id] = path
+
+        def on_target(path):
+            repo.update_task(task_id, save_path=path)
+
+        try:
+            result = bili_engine.download(
+                info,
+                dest_dir,
+                on_progress=lambda done, total: self._on_progress(
+                    task_id, done, total),
+                on_stage=on_stage,
+                log=lambda message: repo.log_event(task_id, message),
+                cancel_event=cancel_event,
+                ffmpeg=ffmpeg,
+                threads=task.threads,
+                on_workdir=on_workdir,
+                on_target=on_target,
+            )
+        except engine.DownloadCancelled:
+            # pause / cancel 的正常路径，交给 _run 统一记日志
+            raise
+        except bili_engine.BiliError as exc:
+            raise engine.DownloadError("B 站下载失败：%s" % exc)
+
+        if not result.get("ok"):
+            # 引擎在 ffmpeg 缺失时会把两条流留下并返回手动命令
+            raise engine.DownloadError(
+                "两条流已下好，但 ffmpeg 没找到，未合并。手动合并：%s"
+                % result.get("command", ""))
+
+        # 成功时引擎已经删掉了工作目录，簿记也一起清掉
+        with self._lock:
+            self._bili_work.pop(task_id, None)
+
+        path = result.get("path") or ""
+        size = int(result.get("bytes") or 0)
+        return {
+            "path": path,
+            "bytes": size,
+            "files": [{"rel_path": os.path.basename(path), "size": size}],
+        }
 
     # ---------------------------------------------------------------- 回调
 
@@ -795,16 +898,38 @@ class TaskManager:
         路径不可信时宁可什么都不删：必须落在下载根目录之内。
         """
         target = (task.save_path or "").strip()
+
+        removed = 0
+
+        # B 站任务的临时流在 .bili/<标题>/ 里，和成品 mp4 是两条路径。
+        # 这里必须在 target 判断之前清：取消时成品路径可能还没写进库
+        # （要等下完两条流、合并前才会确定），等下去就永远清不掉。
+        if (task.protocol or "").lower() == "bili":
+            with self._lock:
+                work = self._bili_work.pop(task_id, None)
+            if work:
+                root_dir = os.path.abspath(get_setting("download_dir"))
+                work_abs = os.path.abspath(work)
+                if work_abs.startswith(root_dir + os.sep) and os.path.isdir(work_abs):
+                    shutil.rmtree(work_abs, ignore_errors=True)
+                    removed += 1
+                    # 空的 .bili 父目录也收掉，免得下载目录里常驻一个空文件夹
+                    try:
+                        os.rmdir(os.path.dirname(work_abs))
+                    except OSError:
+                        pass
+                    repo.log_event(task_id, "已清理 B 站临时流文件")
+
         if not target:
-            return 0
+            return removed
 
         root = os.path.abspath(get_setting("download_dir"))
         absolute = os.path.abspath(target)
         if absolute != root and not absolute.startswith(root + os.sep):
             repo.log_event(task_id, "清理：目标路径不在下载目录内，跳过", "warn")
-            return 0
+            return removed
 
-        removed = engine.cleanup_work(absolute)
+        removed += engine.cleanup_work(absolute)
         removed += engine.cleanup_partials(absolute)
 
         if remove_final:
@@ -883,6 +1008,7 @@ class TaskManager:
             self._cancel.clear()
             self._last_db_write.clear()
             self._bt_running.clear()
+            self._bili_work.clear()
 
     # ---------------------------------------------------------------- 恢复
 

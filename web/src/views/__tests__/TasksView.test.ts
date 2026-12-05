@@ -186,4 +186,29 @@ describe('TasksView', () => {
     expect(findButton(wrapper, '删除')).toBeTruthy()
     expect(findButton(wrapper, '暂停')).toBeFalsy()
   })
+
+  it('B 站合并阶段显示"合并中"而不是"下载中"', async () => {
+    mocked.listTasks.mockResolvedValue({
+      items: [
+        task({ protocol: 'bili', status: 'downloading', phase: 'merging', downloaded: 1000, total_size: 1000 }),
+      ],
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('合并中')
+    expect(wrapper.text()).not.toContain('探测中')
+  })
+
+  it('B 站任务的名字下面标出来源', async () => {
+    mocked.listTasks.mockResolvedValue({
+      items: [task({ protocol: 'bili', name: '某个视频', source_url: 'BV1xx411c7mD' })],
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('来自 B 站')
+  })
 })

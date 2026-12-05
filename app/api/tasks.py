@@ -4,9 +4,10 @@ import libtorrent as lt
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from app.core import registry, states
+from app.core import phases, registry, states
 from app.core.task_manager import manager
 from app.db import repository as repo
+from app.engines import bili as bili_engine
 from app.engines import bt as bt_engine
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
@@ -40,14 +41,32 @@ def _with_progress(task):
         data["speed"] = 0.0
     data["allowed_events"] = states.events_for(task.status)
 
-    # 探测阶段（还没定下从哪个源下）也处在 downloading 状态，
-    # 但此时没有任何字节在走。给前端一个明确的信号，别显示成"卡在 0%"。
-    if task.status == states.Status.DOWNLOADING.value and not task.fetch_url:
-        data["phase"] = "probing"
-    else:
-        data["phase"] = task.status
+    # 探测阶段（还没定下从哪个源下）、B 站的合并阶段都处在 downloading，
+    # 但此时字节并不在动。给前端一个明确的信号，别显示成"卡在 0%/100%"。
+    data["phase"] = phases.phase_of(task, live)
 
     return data
+
+
+def _check_save_dir(save_dir):
+    """保存目录必须在下载根目录之内。
+
+    这是接口层唯一的路径校验：引擎拿到路径就直接写盘，这里放过去
+    就等于允许把文件写到任意目录。
+    """
+    if not save_dir:
+        return save_dir
+    import os
+
+    from app.core import settings_store as store
+
+    root = os.path.abspath(store.get("download_dir"))
+    target = os.path.abspath(save_dir)
+    if target != root and not target.startswith(root + os.sep):
+        raise HTTPException(
+            status_code=400,
+            detail="保存目录必须在下载根目录之内（要换磁盘请改设置里的下载目录）")
+    return save_dir
 
 
 @router.get("")
@@ -83,28 +102,27 @@ def create_task(body: TaskCreate):
         )
         return _with_progress(_task_or_404(task_id))
 
+    if bili_engine.looks_like(url):
+        # 解析放到工作线程里，接口立刻返回：BV → 标题/画质要请求几次 B 站
+        # 接口，放在这里会让"添加任务"卡一两秒，网络差的时候更久。
+        task_id = manager.create(
+            url,
+            threads=body.threads,
+            priority=body.priority,
+            save_dir=_check_save_dir(body.save_dir),
+            protocol="bili",
+        )
+        return _with_progress(_task_or_404(task_id))
+
     if not lowered.startswith(("http://", "https://")):
         raise HTTPException(status_code=400,
-                            detail="只支持 http/https 地址、磁力链接或 .torrent 文件")
-
-    save_dir = body.save_dir
-    if save_dir:
-        import os
-
-        from app.core import settings_store as store
-
-        root = os.path.abspath(store.get("download_dir"))
-        target = os.path.abspath(save_dir)
-        if target != root and not target.startswith(root + os.sep):
-            raise HTTPException(
-                status_code=400,
-                detail="保存目录必须在下载根目录之内（要换磁盘请改设置里的下载目录）")
+                            detail="只支持 http/https 地址、磁力链接、.torrent 文件或 B 站视频链接")
 
     task_id = manager.create(
         url,
         threads=body.threads,
         priority=body.priority,
-        save_dir=save_dir,
+        save_dir=_check_save_dir(body.save_dir),
         insecure=body.insecure,
     )
     return _with_progress(_task_or_404(task_id))

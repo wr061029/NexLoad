@@ -75,3 +75,34 @@ def test_completed_task_phase_is_its_status(snapshot_for):
 def test_paused_task_phase_is_its_status(snapshot_for):
     item = snapshot_for(FakeTask(protocol="http", status="paused", fetch_url=""))
     assert item["phase"] == "paused"
+
+
+# ---------------------------------------------------------------- B 站合并
+
+def test_merging_stage_is_reported():
+    """B 站下完两条流后在合并，字节不动，但必须显示"合并中"。"""
+    from app.core import phases
+
+    item = phases.phase_of(
+        FakeTask(protocol="bili", status="downloading"),
+        {"stage": "merging"},
+    )
+    assert item == "merging"
+
+
+def test_bili_task_without_stage_is_plain_downloading():
+    """B 站没有"探测 fetch_url"这套：stage 为空就是普通下载中。"""
+    from app.core import phases
+
+    item = phases.phase_of(FakeTask(protocol="bili", status="downloading"))
+    assert item == "downloading"
+
+
+def test_probing_stage_from_engine_wins():
+    from app.core import phases
+
+    item = phases.phase_of(
+        FakeTask(protocol="bili", status="downloading"),
+        {"stage": "probing"},
+    )
+    assert item == "probing"

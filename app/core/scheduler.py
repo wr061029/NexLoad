@@ -51,7 +51,7 @@ class Scheduler:
             cloud_protocols = ("baidu",)
 
         groups = (
-            ("pull", ("http", "https", "ftp", "sftp"), get_int("max_tasks_http", 2)),
+            ("pull", ("http", "https", "ftp", "sftp", "bili"), get_int("max_tasks_http", 2)),
             ("push", ("bt", "magnet"), get_int("max_tasks_bt", 2)),
             ("cloud", cloud_protocols, get_int("max_tasks_cloud", 2)),
         )

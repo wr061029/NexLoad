@@ -17,12 +17,13 @@ ENV LANG=C.UTF-8 \
     NEXLOAD_DOWNLOAD_DIR=/downloads \
     NEXLOAD_TRUST_PROXY=1
 
-# nginx 对前端 / 静态图片；supervisor 管两个进程；tini 收僵尸；curl 给健康检查
+# nginx 对前端 / 静态图片；supervisor 管两个进程；tini 收僵尸；curl 给健康检查；
+# ffmpeg 是 B 站任务的硬依赖（DASH 音视频是两条流，-c copy 合并）
 RUN sed -i "s|deb.debian.org|${APT_MIRROR}|g" \
         /etc/apt/sources.list.d/debian.sources 2>/dev/null || true ; \
     apt-get update \
  && apt-get install -y --no-install-recommends \
-        nginx supervisor curl tini ca-certificates tzdata \
+        nginx supervisor curl tini ca-certificates tzdata ffmpeg \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

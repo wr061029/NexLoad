@@ -23,7 +23,7 @@ import time
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.api import deps
-from app.core import registry
+from app.core import phases, registry
 from app.db import repository as repo
 from app.security import sessions
 
@@ -68,13 +68,10 @@ def _collect_snapshot():
             "id": task.id,
             "name": task.name,
             "status": task.status,
-            # 探测阶段也在 downloading，但没有字节在动；前端据此显示"探测中"。
-            # 只对 HTTP/FTP 这类"先探再下"的协议成立 —— BT 任务根本没有
-            # fetch_url（它是交给 libtorrent 的），不加协议判断的话
-            # 正在飞速下载的 BT 任务会一直被标成"探测中"。
-            "phase": ("probing" if task.protocol in ("http", "https", "ftp", "sftp")
-                      and task.status == "downloading"
-                      and not task.fetch_url else task.status),
+            # 探测 / 合并阶段也在 downloading，但字节不在动；前端据此显示
+            # "探测中""合并中"，而不是一条不动的进度条。规则集中在 phases.py，
+            # 避免 WS 和 /api/tasks 两处判定慢慢跑偏。
+            "phase": phases.phase_of(task, live),
             "downloaded": downloaded,
             "total_size": total,
             "speed": round(speed, 1),

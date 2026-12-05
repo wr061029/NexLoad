@@ -21,6 +21,7 @@ from starlette.background import BackgroundTask
 
 from app.common.paths import free_space
 from app.core import settings_store as store
+from app.engines.bili import WORK_DIRNAME as BILI_WORK_DIRNAME
 from app.engines.http import CACHE_DIRNAME
 
 router = APIRouter(prefix="/api/files", tags=["files"])
@@ -29,7 +30,9 @@ router = APIRouter(prefix="/api/files", tags=["files"])
 MAX_ARCHIVE_BYTES = 32 * 1024 * 1024 * 1024
 
 # 列表里不显示的目录（缓存、隐藏文件）
-HIDDEN_DIRS = {CACHE_DIRNAME}
+# .bili 是 B 站任务下载两条流的临时目录，合并成功/任务删除后自动清掉；
+# 混进文件列表只会让用户以为下载目录里多了奇怪的东西。
+HIDDEN_DIRS = {CACHE_DIRNAME, BILI_WORK_DIRNAME}
 
 
 def _root():

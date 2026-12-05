@@ -83,6 +83,41 @@ class BiliError(Exception):
 
 # --------------------------------------------------------------------- 输入解析
 
+# 任务入口用来判断"这是不是 B 站的东西"。只认域名和两种裸编号，不做网络请求：
+# 用户在添加任务的那一刻就该立刻看到任务，而不是等一次接口往返。
+BILI_HOSTS = ("bilibili.com", "b23.tv", "bili2233.cn")
+
+
+def looks_like(text):
+    """这个输入该不该交给 B 站引擎。
+
+    宁可漏判也不要错判：错判会把一个普通 HTTP 链接丢进 B 站引擎，
+    报出来的错和用户想下的事完全无关。所以只认域名 + 严格格式的裸编号。
+
+    域名必须按主机名比，不能 `"bilibili.com" in url`：那样
+    `https://example.com/?ref=bilibili.com` 和 `notbilibili.com` 都会被误判。
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return False
+
+    if "://" in raw:
+        host = (urllib.parse.urlsplit(raw).hostname or "").lower()
+    else:
+        # b23.tv/xxxx 这种省略协议的写法
+        host = raw.split("/", 1)[0].lower()
+
+    if host and any(host == known or host.endswith("." + known)
+                    for known in BILI_HOSTS):
+        return True
+
+    if re.fullmatch(r"BV[0-9A-Za-z]{10}", raw):
+        return True
+    if re.fullmatch(r"av\d{1,12}", raw, re.I):
+        return True
+    return False
+
+
 def parse_input(text):
     """把用户给的东西归一成 {bvid, aid, page}。
 
@@ -387,10 +422,16 @@ def find_ffmpeg(explicit=None):
         return found
 
     here = os.path.dirname(os.path.abspath(__file__))
+    project = os.path.dirname(os.path.dirname(here))
     for candidate in (os.path.join(here, "bin", "ffmpeg.exe"),
                       os.path.join(here, "bin", "ffmpeg"),
                       os.path.join(os.path.dirname(here), "..", "bin",
-                                   "ffmpeg.exe")):
+                                   "ffmpeg.exe"),
+                      # 本地开发：便携版放项目里，不污染系统 PATH
+                      os.path.join(project, ".tools", "ffmpeg.exe"),
+                      os.path.join(project, ".tools", "ffmpeg"),
+                      os.path.join(project, "bin", "ffmpeg.exe"),
+                      os.path.join(project, "bin", "ffmpeg")):
         if os.path.isfile(candidate):
             return candidate
 
@@ -467,11 +508,15 @@ def _probe_size(url, headers, session=None):
 
 def download(media, dest_dir, on_progress=None, on_stage=None, log=None,
              cancel_event=None, cookie="", ffmpeg=None, keep_parts=False,
-             retries=None, threads=1):
+             retries=None, threads=1, on_workdir=None, on_target=None):
     """下载 + 合并，返回结果 dict。
 
     参数里的 media 是 probe() 的返回值；也就是说解析和下载是分开的两步，
     调用方可以先把"将要下什么"显示给用户，确认后再下。
+
+    on_workdir / on_target 是给任务层留的钩子：工作目录在开始时就知道，
+    成品路径在合并前就知道。任务被取消或删除时要靠它们找到该清的临时文件，
+    而不是等函数正常返回 —— 取消的路径永远走不到 return。
 
     进度是一条累积曲线：先视频后音频，total = 两条流大小之和。
     单条流内部由 http 引擎报（分块并行时也是单调的），这里只做加法和
@@ -491,6 +536,8 @@ def download(media, dest_dir, on_progress=None, on_stage=None, log=None,
 
     work = os.path.join(dest_dir, WORK_DIRNAME, name)
     os.makedirs(work, exist_ok=True)
+    if on_workdir is not None:
+        on_workdir(work)
 
     video_url = (media.get("video") or {}).get("url") or ""
     audio_info = media.get("audio") or {}
@@ -539,6 +586,8 @@ def download(media, dest_dir, on_progress=None, on_stage=None, log=None,
 
     stage("合并")
     out_path = _unique_path(os.path.join(dest_dir, name + ".mp4"))
+    if on_target is not None:
+        on_target(out_path)
     ffmpeg_exe = find_ffmpeg(ffmpeg)
 
     if ffmpeg_exe is None:

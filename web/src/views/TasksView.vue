@@ -103,6 +103,15 @@ function isProbing(task: TaskItem): boolean {
   return task.status === 'downloading' && task.phase === 'probing'
 }
 
+/** B 站任务下完两条流后要 ffmpeg 合并，这段时间字节不动，必须单独显示 */
+function isMerging(task: TaskItem): boolean {
+  return task.status === 'downloading' && task.phase === 'merging'
+}
+
+function isBili(task: TaskItem): boolean {
+  return task.protocol === 'bili'
+}
+
 function progressStatus(task: TaskItem): '' | 'success' | 'exception' | 'warning' {
   if (task.status === 'completed') return 'success'
   if (task.status === 'failed' || task.status === 'cancelled') return 'exception'
@@ -159,6 +168,8 @@ function subtitle(task: TaskItem): string {
   } else if (cloudLabel(task)) {
     parts.push(`来自 ${cloudLabel(task)}`)
     if (task.cloud_path) parts.push(task.cloud_path)
+  } else if (isBili(task)) {
+    parts.push('来自 B 站')
   } else if (task.source_name && task.source_name !== 'direct') {
     parts.push(task.source_name)
   }
@@ -204,16 +215,19 @@ const STATUS_DOT: Record<string, string> = {
 
 function statusText(task: TaskItem): string {
   if (isProbing(task)) return '探测中'
+  if (isMerging(task)) return '合并中'
   return STATUS_TEXT[task.status] || task.status
 }
 
 function statusTag(task: TaskItem): string {
   if (isProbing(task)) return 'info'
+  if (isMerging(task)) return 'primary'
   return STATUS_TAG[task.status] || 'info'
 }
 
 function statusDot(task: TaskItem): string {
   if (isProbing(task)) return 'waiting'
+  if (isMerging(task)) return 'running'
   return STATUS_DOT[task.status] || 'paused'
 }
 
@@ -449,7 +463,7 @@ async function submit() {
             v-model="form.url"
             type="textarea"
             :rows="3"
-            placeholder="https://… 或 magnet:?xt=urn:btih:…&#10;HTTP 支持 HTTP/HTTPS，GitHub 地址会自动走镜像；magnet 走 BT"
+            placeholder="https://…、magnet:?xt=urn:btih:… 或 B 站视频链接&#10;HTTP 支持 HTTP/HTTPS，GitHub 地址会自动走镜像；magnet 走 BT；B 站支持 BV 号 / av 号 / 视频链接"
           />
         </el-form-item>
 
@@ -472,7 +486,7 @@ async function submit() {
         <el-form-item v-if="mode === 'link'" label="线程数">
           <el-input-number v-model="form.threads" :min="1" :max="32" placeholder="跟随全局设置" />
           <span style="margin-left: 8px; font-size: 12px; color: var(--text-faint)">
-            仅 HTTP 下载有效
+            仅 HTTP / B 站下载有效
           </span>
         </el-form-item>
         <el-form-item label="优先级">
