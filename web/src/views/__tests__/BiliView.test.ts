@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }))
 
@@ -17,6 +17,7 @@ vi.mock('../../api', () => ({
   api: {
     listTasks: vi.fn(),
     biliProbe: vi.fn(),
+    biliTasks: vi.fn(),
     createTask: vi.fn(),
   },
 }))
@@ -51,8 +52,24 @@ function preview(overrides: Record<string, unknown> = {}) {
   }
 }
 
+function collection() {
+  return {
+    id: 7634437,
+    title: '某合集',
+    count: 2,
+    episodes: [
+      { bvid: 'BV1xx411c7mD', title: '第一集', duration: 212, duration_text: '3:32' },
+      { bvid: 'BV1yy411c7mE', title: '第二集', duration: 65, duration_text: '1:05' },
+    ],
+  }
+}
+
 function mountView() {
-  return mount(BiliView, { global: { plugins: [ElementPlus] } })
+  // 把 teleport 打桩，对话框内容才会渲染在组件里，方便断言（jsdom 里
+  // 直接找 body 上的节点会和 Element Plus 的过渡时序打架）
+  return mount(BiliView, {
+    global: { plugins: [ElementPlus], stubs: { teleport: true } },
+  })
 }
 
 function findButton(wrapper: ReturnType<typeof mountView>, label: string) {
@@ -65,7 +82,13 @@ describe('BiliView', () => {
     state.tasks = []
     mocked.listTasks.mockResolvedValue({ items: [] })
     mocked.biliProbe.mockResolvedValue(preview())
+    mocked.biliTasks.mockResolvedValue({ created: 2, skipped: 0, ids: [1, 2] })
     mocked.createTask.mockResolvedValue({ id: 1 })
+  })
+
+  // el-dialog 默认 teleport 到 body，不清掉会串到下一条用例里
+  afterEach(() => {
+    document.body.innerHTML = ''
   })
 
   it('解析后显示标题、画质和大小', async () => {
@@ -131,5 +154,43 @@ describe('BiliView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('番剧')
+  })
+
+  it('属于合集的视频显示合集入口', async () => {
+    mocked.biliProbe.mockResolvedValue(preview({ collection: collection() }))
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('BV1xx411c7mD')
+    await findButton(wrapper, '解析')!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('某合集')
+    expect(wrapper.text()).toContain('共 2 个视频')
+    expect(findButton(wrapper, '查看合集 / 批量下载')).toBeTruthy()
+  })
+
+  it('合集弹窗默认全选，确认后批量建任务', async () => {
+    mocked.biliProbe.mockResolvedValue(preview({ collection: collection() }))
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.find('textarea').setValue('BV1xx411c7mD')
+    await findButton(wrapper, '解析')!.trigger('click')
+    await flushPromises()
+
+    await findButton(wrapper, '查看合集 / 批量下载')!.trigger('click')
+    await flushPromises()
+
+    // teleport 被打桩，对话框内容就在组件内
+    const confirm = findButton(wrapper, '下载选中的')
+    expect(confirm).toBeTruthy()
+    await confirm!.trigger('click')
+    await flushPromises()
+
+    expect(mocked.biliTasks).toHaveBeenCalledWith([
+      { url: 'BV1xx411c7mD', title: '第一集' },
+      { url: 'BV1yy411c7mE', title: '第二集' },
+    ])
   })
 })

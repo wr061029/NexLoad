@@ -17,6 +17,19 @@ const starting = ref(false)
 const preview = ref<BiliPreview | null>(null)
 const error = ref('')
 
+// 合集：勾选要下载哪几集
+const collectionOpen = ref(false)
+const selected = ref<string[]>([])
+const batchStarting = ref(false)
+
+const episodes = computed(() => preview.value?.collection?.episodes ?? [])
+const allSelected = computed(
+  () => episodes.value.length > 0 && selected.value.length === episodes.value.length,
+)
+const someSelected = computed(
+  () => selected.value.length > 0 && selected.value.length < episodes.value.length,
+)
+
 const biliTasks = computed(() =>
   state.tasks.filter((t) => t.protocol === 'bili' && ACTIVE_STATUSES.includes(t.status)),
 )
@@ -56,12 +69,55 @@ async function parse() {
   error.value = ''
   try {
     preview.value = await api.biliProbe(text)
+    // 换了视频就重置合集勾选
+    selected.value = []
+    collectionOpen.value = false
   } catch (e) {
     preview.value = null
     error.value = e instanceof Error ? e.message : '解析失败'
     if (e instanceof ApiError && e.status === 401) router.push({ name: 'login' })
   } finally {
     parsing.value = false
+  }
+}
+
+/** 打开合集抽屉：默认全选（用户点"下载整个合集"就是要全部） */
+function openCollection() {
+  selected.value = episodes.value.map((ep) => ep.bvid)
+  collectionOpen.value = true
+}
+
+function toggleAll(value: unknown) {
+  selected.value = value ? episodes.value.map((ep) => ep.bvid) : []
+}
+
+function toggleOne(bvid: string) {
+  selected.value = selected.value.includes(bvid)
+    ? selected.value.filter((item) => item !== bvid)
+    : [...selected.value, bvid]
+}
+
+async function startCollection() {
+  const picked = episodes.value.filter((ep) => selected.value.includes(ep.bvid))
+  if (!picked.length) return
+
+  batchStarting.value = true
+  try {
+    const result = await api.biliTasks(
+      picked.map((ep) => ({ url: ep.bvid, title: ep.title })),
+    )
+    const skipped = result.skipped ? `，跳过 ${result.skipped} 个已在队列的` : ''
+    ElMessage.success(`已添加 ${result.created} 个任务${skipped}`)
+    collectionOpen.value = false
+    await loadTasks()
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      router.push({ name: 'login' })
+      return
+    }
+    ElMessage.error(e instanceof Error ? e.message : '添加合集任务失败')
+  } finally {
+    batchStarting.value = false
   }
 }
 
@@ -136,6 +192,13 @@ async function start() {
           = 合计 {{ formatBytes(preview.total_size) }}
         </div>
 
+        <div v-if="preview.collection" class="bili-collection">
+          <span class="bili-collection-text">
+            属于合集《{{ preview.collection.title }}》，共 {{ preview.collection.count }} 个视频
+          </span>
+          <el-button size="small" @click="openCollection">查看合集 / 批量下载</el-button>
+        </div>
+
         <div v-if="preview.quality_capped" class="bili-warn">
           未登录最高 480P：接口里写着更高的档位也没用，服务端只发 480P。
         </div>
@@ -166,6 +229,42 @@ async function start() {
         </div>
       </div>
     </section>
+
+    <el-dialog
+      v-model="collectionOpen"
+      :title="preview?.collection ? `合集：${preview.collection.title}` : '合集'"
+      width="min(680px, 94vw)"
+    >
+      <div class="collection-toolbar">
+        <el-checkbox :model-value="allSelected" :indeterminate="someSelected" @change="toggleAll">
+          全选
+        </el-checkbox>
+        <span class="setting-hint">共 {{ episodes.length }} 集，已选 {{ selected.length }} 集</span>
+      </div>
+
+      <div class="collection-list">
+        <div v-for="ep in episodes" :key="ep.bvid" class="collection-row">
+          <el-checkbox
+            :model-value="selected.includes(ep.bvid)"
+            @change="toggleOne(ep.bvid)"
+          />
+          <span class="collection-title" :title="ep.title">{{ ep.title }}</span>
+          <span class="collection-duration">{{ ep.duration_text }}</span>
+        </div>
+      </div>
+
+      <template #footer>
+        <el-button @click="collectionOpen = false">取消</el-button>
+        <el-button
+          type="primary"
+          :loading="batchStarting"
+          :disabled="!selected.length"
+          @click="startCollection"
+        >
+          下载选中的 {{ selected.length }} 集
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -301,6 +400,55 @@ async function start() {
 .bili-row-pct {
   flex: 0 0 56px;
   text-align: right;
+  color: var(--text-faint);
+}
+
+.bili-collection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.collection-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 8px;
+}
+
+.collection-list {
+  max-height: 52vh;
+  overflow-y: auto;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.collection-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 13px;
+}
+
+.collection-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.collection-duration {
+  flex: 0 0 auto;
+  font-size: 12px;
   color: var(--text-faint);
 }
 

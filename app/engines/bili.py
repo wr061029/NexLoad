@@ -373,6 +373,47 @@ def describe_audio(stream):
     )
 
 
+def _collection_of(view):
+    """从 view 响应里取出"这个视频属于哪个合集"。
+
+    B 站把合集放在 ugc_season 里：sections[].episodes[]，每条带 bvid / 标题 / 时长。
+    一个视频可能同时属于"合集"和"系列"，这里只认合集 —— 系列是另一套接口，
+    而且页面上通常也没合集显眼。
+
+    返回 None 表示这是散装视频。合集信息只用来给用户挑，不影响单集下载。
+    """
+    season = view.get("ugc_season") or {}
+    if not season.get("id"):
+        return None
+
+    episodes = []
+    for section in season.get("sections") or []:
+        for entry in section.get("episodes") or []:
+            bvid = (entry.get("bvid") or "").strip()
+            if not bvid:
+                continue
+            arc = entry.get("arc") or {}
+            page = entry.get("page") or {}
+            duration = arc.get("duration")
+            if duration is None:
+                duration = page.get("duration")
+            episodes.append({
+                "bvid": bvid,
+                "title": (entry.get("title") or arc.get("title") or "").strip(),
+                "duration": int(duration or 0),
+            })
+
+    if not episodes:
+        return None
+
+    return {
+        "id": season.get("id"),
+        "title": (season.get("title") or "").strip(),
+        "count": len(episodes),
+        "episodes": episodes,
+    }
+
+
 def probe(text, page=1, qn=None, cookie="", session=None):
     """只解析不下载：把页面变成"两条流的地址 + 标题 + 画质"。
 
@@ -437,10 +478,12 @@ def probe(text, page=1, qn=None, cookie="", session=None):
         } if audio else None,
         # 未登录拿到 480P 时明确告诉用户，而不是让人以为代码选错了档
         "quality_capped": int(video.get("id") or 0) < wanted,
+        # 这个视频属于哪个合集；散装视频是 None
+        "collection": _collection_of(view),
     }
 
 
-def _duration_text(seconds):
+def duration_text(seconds):
     """秒 → 3:32 / 1:02:03。拿不到就空串，界面上不显示。"""
     try:
         total = int(seconds or 0)
@@ -478,7 +521,7 @@ def preview(text, page=1, qn=None, cookie="", session=None):
         "video_size": video_size,
         "audio_size": audio_size,
         "total_size": video_size + audio_size,
-        "duration_text": _duration_text(media.get("duration")),
+        "duration_text": duration_text(media.get("duration")),
         "ffmpeg_ready": find_ffmpeg() is not None,
     })
     return result

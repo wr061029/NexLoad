@@ -34,9 +34,22 @@ def preview_payload(**overrides):
         "audio_size": 5_200_000,
         "total_size": 25_100_000,
         "ffmpeg_ready": True,
+        "collection": None,
     }
     data.update(overrides)
     return data
+
+
+def sample_collection():
+    return {
+        "id": 7634437,
+        "title": "某合集",
+        "count": 2,
+        "episodes": [
+            {"bvid": "BV1xx411c7mD", "title": "第一集", "duration": 212},
+            {"bvid": "BV1yy411c7mE", "title": "第二集", "duration": 65},
+        ],
+    }
 
 
 def test_probe_returns_card_fields(client, monkeypatch):
@@ -118,3 +131,90 @@ def test_extract_handles_share_text(text, expected):
     from app.engines import bili
 
     assert bili.extract(text) == expected
+
+
+# ------------------------------------------------------------------ 合集
+
+def test_probe_returns_collection_with_episode_durations(client, monkeypatch):
+    from app.engines import bili as bili_engine
+
+    monkeypatch.setattr(
+        bili_engine, "preview",
+        lambda *args, **kwargs: preview_payload(collection=sample_collection()),
+    )
+    login(client)
+
+    body = client.post("/api/bili/probe", json={"url": "BV1xx411c7mD"}).json()
+
+    assert body["collection"]["count"] == 2
+    assert body["collection"]["episodes"][0]["title"] == "第一集"
+    # 时长要变成人能读的 3:32，而不是把秒数丢给前端自己算
+    assert body["collection"]["episodes"][0]["duration_text"] == "3:32"
+    assert body["collection"]["episodes"][1]["duration_text"] == "1:05"
+
+
+def test_batch_creates_one_task_per_episode(client):
+    """一集一个任务：这样每集都能单独暂停/取消/重试。"""
+    from app.core.task_manager import manager
+    from app.db import repository as repo
+
+    # 调度器摘掉：这里只验建任务，不要让工作线程真的去联网
+    manager.attach_scheduler(None)
+    login(client)
+
+    resp = client.post("/api/bili/tasks", json={"items": [
+        {"url": "BV1xx411c7mD", "title": "第一集"},
+        {"url": "https://www.bilibili.com/video/BV1yy411c7mE", "title": "第二集"},
+    ]})
+
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["created"] == 2 and body["skipped"] == 0
+
+    tasks = {t.name: t for t in repo.list_tasks()}
+    assert set(tasks) == {"第一集", "第二集"}
+    assert all(t.protocol == "bili" for t in tasks.values())
+    assert all(t.status == "queued" for t in tasks.values())
+
+
+def test_batch_skips_episodes_already_in_queue(client):
+    from app.core.task_manager import manager
+
+    manager.attach_scheduler(None)
+    login(client)
+
+    payload = {"items": [{"url": "BV1xx411c7mD", "title": "第一集"}]}
+    assert client.post("/api/bili/tasks", json=payload).json()["created"] == 1
+
+    again = client.post("/api/bili/tasks", json=payload).json()
+    assert again["created"] == 0
+    assert again["skipped"] == 1
+
+
+def test_batch_skips_garbage_and_rejects_all_garbage(client):
+    from app.core.task_manager import manager
+
+    manager.attach_scheduler(None)
+    login(client)
+
+    mixed = client.post("/api/bili/tasks", json={"items": [
+        {"url": "ftp://example.com/x.zip"},
+        {"url": "BV1xx411c7mD", "title": "有效"},
+    ]})
+    assert mixed.status_code == 201
+    assert mixed.json()["created"] == 1
+
+    nothing = client.post("/api/bili/tasks", json={"items": [
+        {"url": "ftp://example.com/x.zip"},
+    ]})
+    assert nothing.status_code == 400
+
+
+def test_batch_has_an_upper_bound(client):
+    login(client)
+    items = [{"url": "BV%010d" % index} for index in range(201)]
+
+    resp = client.post("/api/bili/tasks", json={"items": items})
+
+    assert resp.status_code == 400
+    assert "最多" in resp.json()["detail"]

@@ -507,3 +507,46 @@ def test_cdn_headers_carry_referer_but_no_cookie():
 
 def os_size(path):
     return os.path.getsize(path) if path else 0
+
+
+# --------------------------------------------------------------------- 合集
+
+def test_collection_parsed_from_ugc_season():
+    """合集信息在 view 的 ugc_season 里，一集一条，时长在 arc 里。"""
+    view = {
+        "ugc_season": {
+            "id": 7634437,
+            "title": "某合集",
+            "sections": [
+                {
+                    "episodes": [
+                        {"bvid": "BV1xx411c7mD", "title": "第一集",
+                         "arc": {"duration": 212}},
+                        # 没有 title、时长在 page 里，也要能取到
+                        {"bvid": "BV1yy411c7mE",
+                         "arc": {"title": "第二集"},
+                         "page": {"duration": 65}},
+                        # 没有 bvid 的条目直接跳过，别塞进空任务
+                        {"title": "坏数据"},
+                    ]
+                }
+            ],
+        }
+    }
+
+    collection = bili._collection_of(view)
+
+    assert collection["id"] == 7634437
+    assert collection["title"] == "某合集"
+    assert collection["count"] == 2
+    assert collection["episodes"][0] == {
+        "bvid": "BV1xx411c7mD", "title": "第一集", "duration": 212,
+    }
+    assert collection["episodes"][1]["title"] == "第二集"
+    assert collection["episodes"][1]["duration"] == 65
+
+
+def test_solo_video_has_no_collection():
+    assert bili._collection_of({}) is None
+    assert bili._collection_of({"ugc_season": None}) is None
+    assert bili._collection_of({"ugc_season": {"id": 1, "sections": []}}) is None

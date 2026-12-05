@@ -375,3 +375,23 @@ def tasks_of_remote_server(server_id):
             select(Task).where(Task.remote_server_id == server_id)
         ).all()
         return len(rows)
+
+
+def active_sources(sources):
+    """这批地址里，哪些已经有"还在队列/在跑"的任务了。
+
+    批量下载合集时用来去重：同一个合集连点两次不该塞进两倍的任务。
+    只算活跃状态 —— 失败/取消过的允许重新加。
+    """
+    values = [value for value in (sources or []) if value]
+    if not values:
+        return set()
+
+    with session_scope() as s:
+        rows = s.scalars(
+            select(Task.source_url).where(
+                Task.source_url.in_(values),
+                Task.status.in_(("queued", "downloading", "paused")),
+            )
+        ).all()
+        return set(rows)

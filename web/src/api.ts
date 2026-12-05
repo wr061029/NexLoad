@@ -91,6 +91,13 @@ export const api = {
       body: JSON.stringify({ url, page }),
     }),
 
+  /** 合集批量建任务：一集一个任务，进度各算各的 */
+  biliTasks: (items: Array<{ url: string; title?: string }>, priority = 50) =>
+    request<{ created: number; skipped: number; ids: number[] }>('/api/bili/tasks', {
+      method: 'POST',
+      body: JSON.stringify({ items, priority }),
+    }),
+
   getTask: (id: number) => request<TaskItem>(`/api/tasks/${id}`),
 
   createTask: (payload: {

@@ -41,6 +41,21 @@ export interface TaskEvent {
 
 /* ---------------- B 站 ---------------- */
 
+export interface BiliEpisode {
+  bvid: string
+  title: string
+  duration: number
+  duration_text: string
+}
+
+/** B 站「合集」：一个视频可能属于一个多集合集 */
+export interface BiliCollection {
+  id: number
+  title: string
+  count: number
+  episodes: BiliEpisode[]
+}
+
 export interface BiliPreview {
   bvid: string | null
   aid: number | null
@@ -64,6 +79,8 @@ export interface BiliPreview {
   total_size: number
   /** 没有 ffmpeg 就合不了音视频，下载按钮应该拦住 */
   ffmpeg_ready: boolean
+  /** 散装视频是 null */
+  collection?: BiliCollection | null
 }
 
 export interface Settings {

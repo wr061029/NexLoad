@@ -79,6 +79,9 @@ BT 相关设置项：
 
 - **下载后就是普通任务**：进同一个队列、同一张任务表，在「下载任务」里能暂停/取消/重试，
   在「总览」的进度卡片里也能看到，不另建一套系统。
+- **合集**：视频属于某个合集会显示《合集名》和总集数，点开可以勾选要下的集，
+  一集一个任务批量入队；已经在队列 / 正在跑的会自动跳过，连点两次不会翻倍。
+  （只认 B 站的「合集」，不处理「系列」和番剧。）
 - **音视频是两条流**：B 站的 DASH 把画面和声音分开，两条都下完再用
   `ffmpeg -c copy` 换容器（不转码，画质零损失）。所以**必须有 ffmpeg**：
   Docker 镜像已内置；本机开发把它放进 PATH 或项目的 `.tools/` 目录
@@ -227,7 +230,7 @@ npm run build      # 产物在 web/dist，含 TS 类型检查
 
 ```powershell
 cd web
-npm run test      # 109 个测试（10 个文件），跑在 jsdom 里
+npm run test      # 111 个测试（10 个文件），跑在 jsdom 里
 ```
 
 用 vitest + @vue/test-utils 把三个页面真的挂载起来，覆盖：模板渲染、按钮点击调用了
@@ -367,7 +370,8 @@ python -m app.engines.http <url> --json --quiet
 | GET | `/api/auth/status` | 是否已登录 |
 | GET | `/api/tasks` | 任务列表 |
 | POST | `/api/tasks` | `{"url","threads","priority","insecure"}` |
-| POST | `/api/bili/probe` | `{"url","page"}` 只解析：标题 / 画质 / 两条流大小 / ffmpeg 是否就绪 |
+| POST | `/api/bili/probe` | `{"url","page"}` 只解析：标题 / 画质 / 两条流大小 / 合集 / ffmpeg 是否就绪 |
+| POST | `/api/bili/tasks` | `{"items":[{"url","title"}],"priority"}` 批量建 B 站任务（合集），一集一个任务 |
 | GET | `/api/tasks/{id}` | 详情 + 事件日志 |
 | POST | `/api/tasks/{id}/{action}` | `pause` / `resume` / `cancel` / `retry` |
 | DELETE | `/api/tasks/{id}` | `?delete_files=true` 同时删文件 |
@@ -452,7 +456,7 @@ web/                     Vue 3 前端工程
   src/ws.ts              WebSocket 进度 + 自动重连
   src/store.ts           极简全局状态
   src/views/             登录 / 任务 / 设置
-tests/                   378 个测试，全部走本地假服务器
+tests/                   385 个测试，全部走本地假服务器
 scripts/smoke.py         端到端冒烟测试
 scripts/check_contract.py 前后端字段契约检查
 ```
@@ -482,5 +486,5 @@ python scripts/smoke.py
 - 不做限速、代理、Cookie 登录态。
 - 还没接 Alembic：当前用 `create_all` 建表。表结构冻结（阶段 4）时会补基线迁移。
 - 前端打包体积约 1MB（Element Plus 全量引入），局域网内无感。真要减小可以改按需引入。
-- 前端有 109 个测试，但**没有视觉回归测试**：布局错位、配色、间距这类问题
+- 前端有 111 个测试，但**没有视觉回归测试**：布局错位、配色、间距这类问题
   机器测不出来，需要人眼看一遍。
