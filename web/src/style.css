@@ -110,6 +110,26 @@ a {
   backdrop-filter: blur(8px) saturate(125%);
 }
 
+/*
+ * 侧边栏和顶栏也要跟着变半透明。
+ * 原来它们各压一块 0.9 / 0.72 的实心深色，中间内容区却能看见背景图，
+ * 两者在 x=216 和顶栏下沿形成硬边 —— 看起来就像"背景分了两层"。
+ * 有自定义背景时统一成同一层磨砂，背景才能连成一张整图。
+ */
+.shell.custom-bg .sidebar {
+  /* 只加一点点暗色和一条分隔线，不再叠第二层模糊/深色：
+     整屏已经有一层玻璃了，这里再压就是"两层背景"的来源。 */
+  background: rgba(9, 15, 27, 0.18);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.shell.custom-bg .topbar {
+  background: rgba(10, 17, 30, 0.32);
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  backdrop-filter: blur(14px) saturate(130%);
+}
+
 /* ------------------------------------------------------------------ 骨架 */
 
 .shell {
