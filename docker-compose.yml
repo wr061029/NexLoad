@@ -11,7 +11,7 @@
 
 services:
   nexload:
-    image: nexload:0.1.0
+    image: nexload:0.2.0
     # 想自己构建就取消下面两行注释
     # build:
     #   context: .

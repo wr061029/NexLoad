@@ -110,7 +110,7 @@ async function logout() {
       </nav>
 
       <div class="sidebar-footer">
-        <div>NexLoad v0.1.0</div>
+        <div>NexLoad v0.2.0</div>
         <div>局域网下载管理器</div>
       </div>
     </aside>

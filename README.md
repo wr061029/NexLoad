@@ -269,13 +269,13 @@ npm run test      # 116 个测试（11 个文件），跑在 jsdom 里
 
 ```powershell
 # 用导出的镜像包（推荐，不用联网构建）
-docker load -i nexload-v0.1.tar
+docker load -i nexload-v0.2.tar
 
 docker run -d --name nexload `
   -p 8653:8653 `
   -v D:\Downloads:/downloads `
   -v D:\NexLoad-data:/data `
-  nexload:0.1.0
+  nexload:0.2.0
 ```
 
 或者用 compose：
@@ -299,17 +299,21 @@ docker compose logs nexload | Select-String "初始密码"
 
 也可以自己指定：取消 `docker-compose.yml` 里 `NEXLOAD_PASSWORD` 的注释。
 
-### 国内网络：换基础镜像
+### 国内网络：换基础镜像和 pip 源
 
-Docker Hub 拉不动时，构建阶段会直接失败。给基础镜像换镜像站：
+Docker Hub / PyPI 拉不动时，构建阶段会直接失败。两者都可以换源：
 
 ```powershell
-docker build -f docker/Dockerfile -t nexload:0.1.0 `
+docker build -f docker/Dockerfile -t nexload:0.2.0 `
   --build-arg BASE_IMAGE=docker.m.daocloud.io/library/python:3.12-slim `
-  --build-arg APT_MIRROR=mirrors.aliyun.com .
+  --build-arg APT_MIRROR=mirrors.aliyun.com `
+  --build-arg PIP_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple .
 ```
 
 实测可用：`docker.m.daocloud.io`、`docker.1ms.run`、`hub.rat.dev`。
+
+> 镜像里**不装 Debian 的 ffmpeg**（连依赖 500MB+），改用 pip 的
+> `imageio-ffmpeg`（静态二进制，约 37MB）。B 站合并由它提供，镜像因此小很多。
 `docker.nju.edu.cn` 返回 403，不可用。
 
 ### 容器里发生了什么
@@ -355,7 +359,7 @@ docker compose restart nexload                       # 重启，任务会自动�
 ARM64（群晖等）需要在目标机器或 buildx 上重新构建：
 
 ```powershell
-docker buildx build --platform linux/arm64 -f docker/Dockerfile -t nexload:0.1.0 .
+docker buildx build --platform linux/arm64 -f docker/Dockerfile -t nexload:0.2.0 .
 ```
 
 ARM64 的可行性是够的（依赖都是纯 Python 或 Debian 官方包），但我没有 ARM 设备，
@@ -510,8 +514,8 @@ python scripts/smoke.py
 - 块数上限 64：4.4GB 文件的请求约 71MB 一块。这是为了压住请求数
   —— 实测 `mirrors.163.com` 在密集请求下会返回 503。
   续传粒度不受影响，因为块内部也支持从已写字节处接着下。
-- 不做限速、代理、Cookie 登录态。
-- 还没接 Alembic：当前用 `create_all` 建表。表结构冻结（阶段 4）时会补基线迁移。
+- 不做下载限速、代理；HTTP 任务没有 Cookie 登录态（B 站登录是单独一套）。
+- 数据库结构由 Alembic 管理，启动时自动迁移；不用手工改库。
 - 前端打包体积约 1MB（Element Plus 全量引入），局域网内无感。真要减小可以改按需引入。
 - 前端有 116 个测试，但**没有视觉回归测试**：布局错位、配色、间距这类问题
   机器测不出来，需要人眼看一遍。

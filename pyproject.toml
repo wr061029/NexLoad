@@ -1,6 +1,6 @@
 [project]
 name = "nexload"
-version = "0.1.0"
+version = "0.2.0"
 description = "NexLoad · 多协议离线下载管理器"
 requires-python = ">=3.11"
 dependencies = [
@@ -15,6 +15,10 @@ dependencies = [
     "psutil>=5.9",
     # SFTP 要用；FTP 是标准库 ftplib，不需要额外依赖
     "paramiko>=3.4",
+    # B 站音视频合并要 ffmpeg。用这个包而不是在镜像里 apt 装：
+    # Debian 的 ffmpeg 连依赖要 500MB+，这个 wheel 只带一个静态二进制（约 37MB），
+    # 而且 Windows 上 pip 装完也能直接用，不用用户自己配 PATH。
+    "imageio-ffmpeg>=0.5",
 ]
 
 [project.optional-dependencies]

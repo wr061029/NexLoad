@@ -24,8 +24,8 @@ BASE = pathlib.Path(os.environ.get("TEMP", "/tmp")) / "nexload-release"
 # 残留的旧文件会让 copy2 报 Permission denied（踩过两次）
 STAGE = BASE / ("release-%d" % int(time.time()))
 # 产物放项目外：项目目录里只留源码和环境，发布包统一在 ../NexLoad-release
-OUT = ROOT.parent / "NexLoad-release" / "NexLoad-v0.1.zip"
-PREFIX = "NexLoad-v0.1"
+OUT = ROOT.parent / "NexLoad-release" / "NexLoad-v0.2.zip"
+PREFIX = "NexLoad-v0.2"
 
 # 整个目录纳入
 DIRS = ["app", "alembic", "docker", "scripts", "web"]
@@ -101,23 +101,23 @@ def build():
     return OUT
 
 
-STARTUP = """NexLoad v0.1
+STARTUP = """NexLoad v0.2
 =============
 
-自托管的离线下载管理器（HTTP / BT / 百度网盘 / FTP / SFTP）
+自托管的离线下载管理器（HTTP / BT / B 站 / 百度网盘 / FTP / SFTP）
 
 
 一、Docker 跑（推荐）
 ---------------------
-镜像在同目录的 nexload-v0.1.tar 里，导入后直接运行：
+镜像在同目录的 nexload-v0.2.tar 里，导入后直接运行：
 
-  docker load -i nexload-v0.1.tar
+  docker load -i nexload-v0.2.tar
 
   docker run -d --name nexload ^
     -p 8653:8653 ^
     -v D:\\Downloads:/downloads ^
     -v D:\\NexLoad-data:/data ^
-    nexload:0.1.0
+    nexload:0.2.0
 
   # 容器内 nginx 对外监听 8653，静态资源由 nginx 直接发，
   # /api 和 /ws 反代给内部的 uvicorn（只监听 127.0.0.1:8388）。
@@ -127,14 +127,16 @@ STARTUP = """NexLoad v0.1
 
   打开 http://127.0.0.1:8653
   首次启动会让你设置访问密码（也可以启动时给 NEXLOAD_PASSWORD 环境变量）。
+  镜像里已经带好 ffmpeg（随 pip 依赖打包，不是 apt 装的大包），
+  B 站下载不用额外配置。
 
   # 想用 docker compose：目录里有 docker-compose.yml，改一下挂载路径再
   #   docker compose up -d
 
   自己构建（可选）：
-    docker build -f docker/Dockerfile -t nexload:0.1.0 .
+    docker build -f docker/Dockerfile -t nexload:0.2.0 .
     # 网络拉不动 Docker Hub 时换镜像站：
-    docker build -f docker/Dockerfile -t nexload:0.1.0 ^
+    docker build -f docker/Dockerfile -t nexload:0.2.0 ^
       --build-arg BASE_IMAGE=docker.m.daocloud.io/library/python:3.12-slim .
 
 
@@ -155,11 +157,14 @@ STARTUP = """NexLoad v0.1
 
    前端不用自己构建：web/dist 里已经是构建好的产物。
 
+   B 站下载需要 ffmpeg：放进系统 PATH，或把 ffmpeg.exe 放到项目的
+   .tools\\ 目录（Docker 镜像里已内置）。
+
 
 三、目录说明
 ------------
   app/            后端（FastAPI + 下载引擎）
-    engines/      HTTP / BT 下载引擎
+    engines/      HTTP / BT / B 站下载引擎
     cloud/        网盘适配器（百度）
     remote/       FTP / SFTP 传输
     api/          HTTP 接口
@@ -182,21 +187,26 @@ STARTUP = """NexLoad v0.1
 
 五、这版有什么
 --------------
-- 13 套配色（只改强调色，不动面板底色）
-- 文件管理里按扩展名显示不同的文件类型图标
-- 侧边栏品牌图标、浏览器标签图标、PWA manifest
-- 代码审阅报告里 A/B 两档的修复（XFF 伪造、/ws 白名单、TokenCache 串号、
-  SFTP 超时、全局写锁泄漏、迁移加 NOT NULL 失败、BT 僵尸种子、直链刷新
-  持锁做网络调用、清理漏文件、两份上传表合并、状态机缺转移）
+- B 站视频下载：粘贴链接 / 整段分享文案自动识别视频码；先预览标题、画质、
+  两条流大小再下载；支持合集批量下载（一集一个任务）
+- B 站扫码登录：设置页有独立「B 站下载」板块，扫码页单独打开、二维码居中，
+  手机扫过后二维码立即移除；登录后按账号权限取画质，默认画质可选
+  （自动 / 480P / 1080P / 4K …）
+- 文件管理：操作全部走右键菜单；新增「移动到…」；上传 / 新建文件夹
+  改到右键空白处
+- 外观：自定义背景图能真正显示（修复了 body 底色盖住背景层的 bug），
+  侧边栏和顶栏跟随同一张背景，不再出现"上下分层"
+- 合并中的 .merging 临时文件不再出现在文件列表里
+- 13 套配色、文件类型图标、品牌图标、PWA manifest
 
 
 六、已知限制
 ------------
 - 单实例运行，不支持多 worker / 多副本
 - BT 需要放行对应端口才能连上外网 peer
+- B 站：番剧 / 课程（PGC）不支持；4K / 8K / 杜比需要对应大会员权限；
+  未登录最高 480P
 - 百度网盘：非会员网页端下载有体积上限；上传受账号策略限制
-- B 站下载引擎（app/engines/bili.py）已经在代码里并单独测试过，但**还没
-  接进任务系统和界面** —— 下一版做，需要先补"一个任务多份产物"的建模
 """
 
 
