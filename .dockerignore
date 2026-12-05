@@ -1,10 +1,14 @@
-# 构建上下文里不要的东西。镜像里只留源码 + 前端产物 + docker 配置。
+# 构建上下文里不要的东西：镜像只留源码 + 前端产物 + docker 配置
 .git
 .gitignore
 .tools
 venv
+.venv
 web/node_modules
+web/.npm-cache
+web/.tmp
 web/src
+docs
 tests
 scripts
 data
@@ -17,3 +21,5 @@ logs
 __pycache__
 **/__pycache__
 .pytest_cache
+.DS_Store
+Thumbs.db

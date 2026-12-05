@@ -5,6 +5,7 @@ __pycache__/
 .pytest_cache/
 venv/
 .venv/
+.venv312/
 
 # ---- æµ‹è¯•äº§ç‰© ----
 pytest-of-*/
@@ -13,6 +14,7 @@ pytest-*/
 # ---- è¿è¡Œäº§ç‰© ----
 data/
 downloads/
+logs/
 dockerdata/
 dockerdownloads/
 build.log
@@ -20,49 +22,38 @@ build.log
 *.part[0-9][0-9][0-9][0-9]
 *.meta.json
 *.merging
+*.uploading
 .tmp/
+.tmp-*/
 tmpbuild/
 tmpmig/
-.tools/
-
-# ---- å‰ç«¯ ----
-web/node_modules/
-web/dist/
-web/.npm-cache/
-web/.tmp/
-web/node_modules/.vite/
-
-# ---- ç¯å¢ƒ ----
-.env
-!.env.example
-
-# Node Éú³ÉµÄ±àÒë»º´æ
-node-compile-cache/
-
-# ¹¹½¨ÆÚÁÙÊ± venv
-.venv312/
-
-# pip -e Éú³É
-*.egg-info/
-# ²âÊÔ/½Å±¾ÓÃµÄÁÙÊ±Ä¿Â¼£¨ÏµÍ³ %TEMP% ²»¿ÉĞ´Ê± tempfile »áÂäÔÚµ±Ç°Ä¿Â¼£©
 tmp[a-z0-9]*/
 
-# Ô¤ÀÀÓÃµÄÁÙÊ±¹¤³Ì
+# ---- æœ¬åœ°å¼€å‘ç¯å¢ƒ ----
+.tools/
 .preview/
-
-# ÔËĞĞÈÕÖ¾
-logs/
-
-# AList / WebDAV ÊÊÅäÆ÷ÑéÖ¤²ĞÁô£¨ÒÑÏÂÏß£¬²»ÒªÌá½»£©
-.alist/
-
-# è°ƒè¯•æœŸçš„ä¸´æ—¶ç›®å½•
 .probe-*/
 .migtest/
 .upload-test.txt
+.alist/
+node-compile-cache/
 
-# å‘å¸ƒäº§ç‰©ï¼ˆé‡æ–°æ‰“åŒ…ç”Ÿæˆï¼‰
+# ---- å‰ç«¯ ----
+web/node_modules/
+web/node_modules/.vite/
+web/dist/
+web/.npm-cache/
+web/.tmp/
+
+# ---- ç¯å¢ƒå˜é‡ ----
+.env
+!.env.example
+
+# ---- å‘å¸ƒäº§ç‰©ï¼ˆé‡æ–°æ‰“åŒ…ç”Ÿæˆï¼‰ ----
 *.zip
 *.tar
-.tmp/
 
+# ---- ç¼–è¾‘å™¨ / ç³»ç»Ÿ ----
+.DS_Store
+Thumbs.db
+.idea/
