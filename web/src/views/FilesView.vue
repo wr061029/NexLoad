@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Back, Delete, Download, FolderOpened, Refresh, Search } from '@element-plus/icons-vue'
+import { Back, Delete, Download, Refresh, Search } from '@element-plus/icons-vue'
 
 import { api, ApiError } from '../api'
 import FileTypeIcon from '../components/FileTypeIcon.vue'
@@ -22,8 +22,9 @@ type SortKey = 'name' | 'size' | 'mtime'
 const sortKey = ref<SortKey>('name')
 const sortDir = ref<'asc' | 'desc'>('asc')
 
-// 右键菜单
+// 右键菜单（文件行）与右键菜单（空白处）。两个菜单同一时刻只开一个。
 const menu = reactive({ visible: false, x: 0, y: 0, item: null as FileItem | null })
+const areaMenu = reactive({ visible: false, x: 0, y: 0 })
 
 const items = computed(() => data.value?.items ?? [])
 const cache = computed(() => data.value?.cache ?? { files: 0, size: 0 })
@@ -92,13 +93,13 @@ const crumbs = computed(() => {
 
 onMounted(() => {
   load('')
-  window.addEventListener('click', hideMenu)
-  window.addEventListener('scroll', hideMenu, true)
+  window.addEventListener('click', hideMenus)
+  window.addEventListener('scroll', hideMenus, true)
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('click', hideMenu)
-  window.removeEventListener('scroll', hideMenu, true)
+  window.removeEventListener('click', hideMenus)
+  window.removeEventListener('scroll', hideMenus, true)
 })
 
 async function load(path: string) {
@@ -135,19 +136,32 @@ function up() {
   load(parts.join('/'))
 }
 
-function hideMenu() {
+function hideMenus() {
   menu.visible = false
+  areaMenu.visible = false
 }
 
 function openMenu(event: MouseEvent, item: FileItem) {
   event.preventDefault()
   event.stopPropagation()
-  const width = 168
-  const height = 96
+  hideMenus()
+  const width = 180
+  const height = 260
   menu.x = Math.min(event.clientX, window.innerWidth - width - 8)
   menu.y = Math.min(event.clientY, window.innerHeight - height - 8)
   menu.item = item
   menu.visible = true
+}
+
+/** 右键"卡片"（列表空白处）：上传 / 新建文件夹这类"作用于当前目录"的操作 */
+function openAreaMenu(event: MouseEvent) {
+  event.preventDefault()
+  hideMenus()
+  const width = 180
+  const height = 170
+  areaMenu.x = Math.min(event.clientX, window.innerWidth - width - 8)
+  areaMenu.y = Math.min(event.clientY, window.innerHeight - height - 8)
+  areaMenu.visible = true
 }
 
 /* ---------------------------------------------------------------- 选择 */
@@ -219,6 +233,31 @@ const uploader = reactive({
 })
 
 const mkdir = reactive({ visible: false, name: '', busy: false })
+
+// 「移动到…」：在下载目录里选一个目标文件夹
+const move = reactive({
+  visible: false,
+  item: null as FileItem | null,
+  path: '',
+  dirs: [] as FileItem[],
+  loading: false,
+  busy: false,
+})
+
+const moveSourceParent = computed(() => {
+  const path = move.item?.path || ''
+  const cut = path.lastIndexOf('/')
+  return cut === -1 ? '' : path.slice(0, cut)
+})
+
+// 目标就是它现在所在目录时没必要发请求（后端也会拒）
+const moveBlocked = computed(() => !move.item || move.path === moveSourceParent.value)
+
+function moveIntoItself(dir: FileItem): boolean {
+  const source = move.item
+  if (!source?.is_dir) return false
+  return dir.path === source.path || dir.path.startsWith(source.path + '/')
+}
 
 function pickFiles() {
   fileInput.value?.click()
@@ -293,6 +332,58 @@ async function submitMkdir() {
     ElMessage.error(e instanceof Error ? e.message : '创建失败')
   } finally {
     mkdir.busy = false
+  }
+}
+
+/* ---------------------------------------------------------------- 移动 */
+
+async function openMove(item: FileItem) {
+  move.item = item
+  move.visible = true
+  move.path = currentPath.value
+  await loadMoveDirs(currentPath.value)
+}
+
+async function loadMoveDirs(path: string) {
+  move.loading = true
+  try {
+    const data = await api.listFiles(path)
+    // 只列目录：文件不能当移动的目标
+    move.dirs = data.items.filter((item) => item.is_dir)
+    move.path = data.path
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '读取目录失败')
+    move.dirs = []
+  } finally {
+    move.loading = false
+  }
+}
+
+function moveEnter(dir: FileItem) {
+  if (moveIntoItself(dir)) return
+  loadMoveDirs(dir.path)
+}
+
+function moveUp() {
+  const parts = move.path.split('/').filter(Boolean)
+  parts.pop()
+  loadMoveDirs(parts.join('/'))
+}
+
+async function submitMove() {
+  if (!move.item || moveBlocked.value) return
+
+  move.busy = true
+  try {
+    await api.moveFile(move.item.path, move.path)
+    const where = move.path || '下载目录'
+    move.visible = false
+    await load(currentPath.value)
+    ElMessage.success(`已移动到「${where}」`)
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '移动失败')
+  } finally {
+    move.busy = false
   }
 }
 
@@ -526,9 +617,6 @@ function formatTime(epoch: number): string {
     <div class="page-title">
       文件管理
       <span class="spacer" />
-      <el-button @click="pickFiles">上传文件</el-button>
-      <el-button @click="pickFolder">上传文件夹</el-button>
-      <el-button @click="mkdir.visible = true">新建文件夹</el-button>
       <el-button :icon="Refresh" :loading="loading" @click="load(currentPath)">刷新</el-button>
     </div>
 
@@ -602,10 +690,10 @@ function formatTime(epoch: number): string {
       <el-button size="small" @click="cleanCache">清理缓存</el-button>
     </div>
 
-    <section class="panel">
+    <section class="panel" @contextmenu="openAreaMenu">
       <div v-if="loading && !items.length" class="empty">读取中…</div>
       <div v-else-if="!items.length" class="empty">
-        这个目录是空的。去「下载任务」添加一个任务，下完的文件会出现在这里。
+        这个目录是空的。在这里点右键可以上传文件或新建文件夹。
       </div>
       <div v-else-if="!visibleItems.length" class="empty">
         没有匹配「{{ query }}」的文件。<button class="link-button" @click="query = ''">清除搜索</button>
@@ -627,7 +715,6 @@ function formatTime(epoch: number): string {
           <button class="th-sort" @click="toggleSort('mtime')">
             修改时间 <span class="sort-arrow">{{ sortArrow('mtime') }}</span>
           </button>
-          <span style="text-align: right">操作</span>
         </div>
 
         <div
@@ -651,51 +738,63 @@ function formatTime(epoch: number): string {
 
           <span class="cell-speed">{{ item.is_dir ? '—' : formatBytes(item.size) }}</span>
           <span class="cell-speed">{{ formatTime(item.mtime) }}</span>
-
-          <span class="cell-actions">
-            <el-button v-if="!item.is_dir" size="small" :icon="Download" @click.stop="download(item)">
-              下载
-            </el-button>
-            <el-button v-else size="small" :icon="FolderOpened" @click.stop="load(item.path)">
-              打开
-            </el-button>
-            <el-button v-if="!item.is_dir" size="small" @click.stop="openUpload(item)">
-              上传
-            </el-button>
-            <el-button size="small" type="danger" :icon="Delete" @click.stop="remove(item)">
-              删除
-            </el-button>
-          </span>
         </div>
       </div>
 
       <div class="setting-hint" style="margin-top: 12px">
-        双击文件下载到本机；勾选多项后可打包成 ZIP。服务器目录：{{ data?.root || '—' }}
+        双击文件下载到本机；右键文件可下载 / 移动 / 打包 / 删除，右键空白处可上传或新建文件夹。
+        服务器目录：{{ data?.root || '—' }}
       </div>
     </section>
 
-    <!-- 右键菜单 -->
+    <!-- 右键菜单：文件 / 文件夹 -->
     <div
       v-if="menu.visible && menu.item"
       class="context-menu"
       :style="{ left: menu.x + 'px', top: menu.y + 'px' }"
       @click.stop
+      @contextmenu.prevent
     >
-      <button class="context-item" @click="download(menu.item!); hideMenu()">
-        <span>⤓</span> 下载到本机
-      </button>
-      <button class="context-item" v-if="menu.item.is_dir" @click="load(menu.item!.path); hideMenu()">
+      <button v-if="menu.item.is_dir" class="context-item" @click="load(menu.item!.path); hideMenus()">
         <span>▣</span> 打开文件夹
       </button>
-      <button class="context-item" @click="downloadArchive([menu.item!]); hideMenu()">
+      <button v-else class="context-item" @click="download(menu.item!); hideMenus()">
+        <span>⤓</span> 下载到本机
+      </button>
+      <button class="context-item" @click="downloadArchive([menu.item!]); hideMenus()">
         <span>⧉</span> 打包下载
       </button>
+      <button class="context-item" @click="openMove(menu.item!); hideMenus()">
+        <span>⇄</span> 移动到…
+      </button>
       <button v-if="!menu.item.is_dir" class="context-item"
-              @click="openUpload(menu.item!); hideMenu()">
+              @click="openUpload(menu.item!); hideMenus()">
         <span>↑</span> 上传到网盘
       </button>
-      <button class="context-item danger" @click="remove(menu.item!); hideMenu()">
+      <button class="context-item danger" @click="remove(menu.item!); hideMenus()">
         <span>✕</span> 删除
+      </button>
+    </div>
+
+    <!-- 右键菜单：空白处（作用于当前目录） -->
+    <div
+      v-if="areaMenu.visible"
+      class="context-menu"
+      :style="{ left: areaMenu.x + 'px', top: areaMenu.y + 'px' }"
+      @click.stop
+      @contextmenu.prevent
+    >
+      <button class="context-item" @click="pickFiles(); hideMenus()">
+        <span>↑</span> 上传文件
+      </button>
+      <button class="context-item" @click="pickFolder(); hideMenus()">
+        <span>⇪</span> 上传文件夹
+      </button>
+      <button class="context-item" @click="mkdir.visible = true; hideMenus()">
+        <span>＋</span> 新建文件夹
+      </button>
+      <button class="context-item" @click="load(currentPath); hideMenus()">
+        <span>⟳</span> 刷新
       </button>
     </div>
 
@@ -779,6 +878,44 @@ function formatTime(epoch: number): string {
       </template>
     </el-dialog>
 
+    <!-- 移动到… -->
+    <el-dialog v-model="move.visible" title="移动到…" width="560px">
+      <div class="dialog-hint">
+        {{ move.item?.is_dir ? '文件夹' : '文件' }}「{{ move.item?.name }}」→
+        <b>{{ move.path || '下载目录' }}</b>
+      </div>
+
+      <div class="picker-bar">
+        <span class="picker-current">{{ move.path || '下载目录' }}</span>
+        <span class="spacer" />
+        <el-button size="small" :disabled="!move.path" @click="moveUp">上一级</el-button>
+      </div>
+
+      <div v-loading="move.loading" class="picker-list">
+        <div
+          v-for="dir in move.dirs"
+          :key="dir.path"
+          class="picker-row"
+          :class="{ disabled: moveIntoItself(dir) }"
+          @click="moveEnter(dir)"
+        >
+          <span class="picker-icon">📁</span>
+          <span class="picker-name">{{ dir.name }}</span>
+          <span class="picker-go">›</span>
+        </div>
+        <div v-if="!move.loading && !move.dirs.length" class="picker-empty">
+          这里没有子文件夹，可以直接移到这里
+        </div>
+      </div>
+
+      <template #footer>
+        <el-button @click="move.visible = false">取消</el-button>
+        <el-button type="primary" :disabled="moveBlocked" :loading="move.busy" @click="submitMove">
+          移到这里
+        </el-button>
+      </template>
+    </el-dialog>
+
     <!-- 新建文件夹 -->
     <el-dialog v-model="mkdir.visible" title="新建文件夹" width="420px">
       <el-form label-width="80px">
@@ -796,3 +933,11 @@ function formatTime(epoch: number): string {
     </el-dialog>
   </div>
 </template>
+
+<style scoped>
+/* 不能作为移动目标的目录（本身就包含它自己） */
+.picker-row.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+</style>

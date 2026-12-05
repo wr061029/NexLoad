@@ -273,6 +273,47 @@ def make_dir(path: str = Query("", description="建在哪个目录下"), name: s
     return {"ok": True, "name": folder.name, "path": _rel(folder)}
 
 
+@router.post("/move")
+def move_entry(path: str = Query(..., description="要移动的文件/文件夹（相对下载根目录）"),
+               to: str = Query("", description="目标目录（相对下载根目录）")):
+    """把一个文件或文件夹移到另一个目录。
+
+    只允许下载根目录内部的移动：`path` 和 `to` 都走 `_resolve`，越界直接 400。
+    目标目录已有同名项目时拒绝而不是覆盖 —— 覆盖一个同名文件是不可逆的数据丢失，
+    让用户自己先删或改名更安全。
+    """
+    root = _root()
+    source = _resolve(path)
+    destination_dir = _resolve(to)
+
+    if source == root:
+        raise HTTPException(status_code=400, detail="不能移动下载根目录")
+    if not source.exists():
+        raise HTTPException(status_code=404, detail="路径不存在")
+    if not destination_dir.is_dir():
+        raise HTTPException(status_code=400, detail="目标目录不存在")
+    if source.parent == destination_dir:
+        raise HTTPException(status_code=400, detail="它已经在这个目录里了")
+
+    target = destination_dir / source.name
+
+    # 目录不能移进它自己或它的子孙目录里，否则 shutil.move 会边搬边递归，
+    # 轻则报错，重则把目录搬丢。
+    if source.is_dir() and (target == source or source in target.parents):
+        raise HTTPException(status_code=400, detail="不能把文件夹移动到它自己里面")
+
+    if target.exists():
+        raise HTTPException(
+            status_code=409, detail="目标目录已有同名文件或文件夹：%s" % source.name)
+
+    try:
+        shutil.move(str(source), str(target))
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="移动失败：%s" % exc)
+
+    return {"ok": True, "name": target.name, "path": _rel(target)}
+
+
 @router.delete("")
 def remove_file(path: str = Query(...), recursive: bool = Query(False)):
     root = _root()

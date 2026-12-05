@@ -1671,10 +1671,10 @@ html.dark {
 
 /* ------------------------------------------------------------------ 文件管理 */
 
-/* 文件表：勾选 + 名称 / 大小 / 修改时间 / 操作 */
+/* 文件表：勾选 + 名称 / 大小 / 修改时间（操作走右键菜单，不再占一列） */
 .file-table .table-head,
 .file-table .file-row {
-  grid-template-columns: 30px minmax(0, 1fr) 100px 150px 190px;
+  grid-template-columns: 30px minmax(0, 1fr) 100px 150px;
 }
 
 .file-row {
@@ -1988,11 +1988,12 @@ html.dark {
 @media (max-width: 900px) {
   .file-table .table-head,
   .file-table .file-row {
-    grid-template-columns: minmax(0, 1fr) 90px 150px;
+    grid-template-columns: 30px minmax(0, 1fr) 100px;
   }
 
-  .file-table .table-head span:nth-child(3),
-  .file-table .file-row .cell-speed:nth-of-type(2) {
+  /* 窄屏先舍掉修改时间，名称和大小留着 */
+  .file-table .table-head > *:nth-child(4),
+  .file-table .file-row > *:nth-child(4) {
     display: none;
   }
 }

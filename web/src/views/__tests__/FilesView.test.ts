@@ -5,6 +5,7 @@ import ElementPlus, { ElMessageBox } from 'element-plus'
 const mocks = vi.hoisted(() => ({
   listFiles: vi.fn(),
   deleteFile: vi.fn(),
+  moveFile: vi.fn(),
   cleanCache: vi.fn(),
   fileRawUrl: vi.fn((path: string) => '/api/files/raw?path=' + encodeURIComponent(path)),
   archiveUrl: vi.fn(
@@ -26,6 +27,7 @@ vi.mock('../../api', () => ({
   api: {
     listFiles: mocks.listFiles,
     deleteFile: mocks.deleteFile,
+    moveFile: mocks.moveFile,
     cleanCache: mocks.cleanCache,
     fileRawUrl: mocks.fileRawUrl,
     archiveUrl: mocks.archiveUrl,
@@ -95,7 +97,7 @@ describe('FilesView', () => {
     expect(wrapper.text()).toContain('这个目录是空的')
   })
 
-  it('右键弹出菜单，含下载与删除', async () => {
+  it('右键弹出菜单，含下载、移动与删除', async () => {
     const wrapper = mountView()
     await flushPromises()
 
@@ -103,16 +105,17 @@ describe('FilesView', () => {
     const menu = wrapper.find('.context-menu')
     expect(menu.exists()).toBe(true)
     expect(menu.text()).toContain('下载到本机')
+    expect(menu.text()).toContain('移动到')
     expect(menu.text()).toContain('删除')
   })
 
-  it('删除会调用接口并刷新', async () => {
+  it('删除走右键菜单，调用接口并刷新', async () => {
     const wrapper = mountView()
     await flushPromises()
     mocks.listFiles.mockClear()
 
-    const rows = wrapper.findAll('.file-row')
-    const deleteButton = rows[1].findAll('button').find((b) => b.text().includes('删除'))
+    await wrapper.findAll('.file-row')[1].trigger('contextmenu')
+    const deleteButton = wrapper.findAll('.context-item').find((b) => b.text().includes('删除'))
     await deleteButton!.trigger('click')
     await flushPromises()
 
@@ -120,14 +123,13 @@ describe('FilesView', () => {
     expect(mocks.listFiles).toHaveBeenCalled()
   })
 
-  it('进入子目录会按路径重新请求', async () => {
+  it('双击文件夹进入子目录', async () => {
     const wrapper = mountView()
     await flushPromises()
     mocks.listFiles.mockClear()
     mocks.listFiles.mockResolvedValue(listing({ path: 'movie', items: [], count: 0 }))
 
-    const openButton = wrapper.findAll('.file-row')[0].findAll('button').find((b) => b.text().includes('打开'))
-    await openButton!.trigger('click')
+    await wrapper.findAll('.file-row')[0].trigger('dblclick')
     await flushPromises()
 
     expect(mocks.listFiles).toHaveBeenCalledWith('movie')
@@ -152,9 +154,9 @@ describe('FilesView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const rows = wrapper.findAll('.file-row')
-    const downloadButton = rows[1].findAll('button').find((b) => b.text().includes('下载'))
-    await downloadButton!.trigger('click')
+    await wrapper.findAll('.file-row')[1].trigger('contextmenu')
+    const downloadItem = wrapper.findAll('.context-item').find((b) => b.text().includes('下载到本机'))
+    await downloadItem!.trigger('click')
 
     expect(mocks.fileRawUrl).toHaveBeenCalledWith('a.iso')
   })
@@ -231,8 +233,7 @@ describe('FilesView', () => {
     expect(wrapper.find('.batch-bar').exists()).toBe(true)
 
     mocks.listFiles.mockResolvedValue(listing({ path: 'movie', items: [], count: 0 }))
-    const openButton = wrapper.findAll('.file-row')[0].findAll('button').find((b) => b.text().includes('打开'))
-    await openButton!.trigger('click')
+    await wrapper.findAll('.file-row')[0].trigger('dblclick')
     await flushPromises()
 
     expect(wrapper.find('.batch-bar').exists()).toBe(false)
@@ -343,13 +344,12 @@ describe('FilesView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    // 搜 movie，此时列表里只剩那个目录，才能点「打开」
+    // 搜 movie，此时列表里只剩那个目录，才能双击进去
     await wrapper.find('.toolbar-search input').setValue('movie')
     await flushPromises()
 
     mocks.listFiles.mockResolvedValue(listing({ path: 'movie', items: [], count: 0 }))
-    const openButton = wrapper.findAll('.file-row')[0].findAll('button').find((b) => b.text().includes('打开'))
-    await openButton!.trigger('click')
+    await wrapper.findAll('.file-row')[0].trigger('dblclick')
     await flushPromises()
 
     const input = wrapper.find('.toolbar-search input').element as HTMLInputElement
@@ -370,14 +370,20 @@ it('每行按扩展名显示不同图标', async () => {
     expect(icons[1].attributes('data-kind')).toBe('archive')
     expect(icons[1].attributes('src')).toBeTruthy()
   })
-  it('工具栏有上传文件和新建文件夹按钮', async () => {
+  it('工具栏不再有上传 / 新建文件夹按钮，改到右键空白处', async () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const texts = wrapper.findAll('button').map((b) => b.text())
-    expect(texts.some((t) => t.includes('上传文件'))).toBe(true)
-    expect(texts.some((t) => t.includes('上传文件夹'))).toBe(true)
-    expect(texts.some((t) => t.includes('新建文件夹'))).toBe(true)
+    const toolbarText = wrapper.findAll('.page-title button').map((b) => b.text()).join(' ')
+    expect(toolbarText).not.toContain('上传文件')
+    expect(toolbarText).not.toContain('上传文件夹')
+    expect(toolbarText).not.toContain('新建文件夹')
+
+    await wrapper.find('section.panel').trigger('contextmenu')
+    const menu = wrapper.find('.context-menu')
+    expect(menu.text()).toContain('上传文件')
+    expect(menu.text()).toContain('上传文件夹')
+    expect(menu.text()).toContain('新建文件夹')
   })
 
   it('两个 file input：一个普通、一个选文件夹', async () => {
@@ -389,15 +395,16 @@ it('每行按扩展名显示不同图标', async () => {
     expect(inputs.some((i) => i.attributes('webkitdirectory') !== undefined)).toBe(true)
   })
 
-  it('新建文件夹会调用接口并刷新', async () => {
+  it('右键空白处新建文件夹会调用接口并刷新', async () => {
     mocks.makeDir.mockResolvedValue({ ok: true, name: '新目录', path: '新目录' })
 
     const wrapper = mountView()
     await flushPromises()
     mocks.listFiles.mockClear()
 
-    const button = wrapper.findAll('button').find((b) => b.text().includes('新建文件夹'))
-    await button!.trigger('click')
+    await wrapper.find('section.panel').trigger('contextmenu')
+    const entry = wrapper.findAll('.context-item').find((b) => b.text().includes('新建文件夹'))
+    await entry!.trigger('click')
     await flushPromises()
 
     const input = wrapper.find('.el-dialog input')
@@ -409,6 +416,32 @@ it('每行按扩展名显示不同图标', async () => {
 
     expect(mocks.makeDir).toHaveBeenCalledWith('', '新目录')
     expect(mocks.listFiles).toHaveBeenCalled()
+  })
+
+  it('右键「移动到…」选目标目录后会调用 moveFile', async () => {
+    mocks.listFiles.mockImplementation(async (path: string) =>
+      path === 'movie' ? listing({ path: 'movie', items: [], count: 0 }) : listing(),
+    )
+    mocks.moveFile.mockResolvedValue({ ok: true, name: 'a.iso', path: 'movie/a.iso' })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.findAll('.file-row')[1].trigger('contextmenu')
+    const entry = wrapper.findAll('.context-item').find((b) => b.text().includes('移动到'))
+    await entry!.trigger('click')
+    await flushPromises()
+
+    // 对话框里进入目标目录 movie
+    const dirRow = wrapper.findAll('.picker-row').find((r) => r.text().includes('movie'))
+    await dirRow!.trigger('click')
+    await flushPromises()
+
+    const confirm = wrapper.findAll('button').find((b) => b.text().includes('移到这里'))
+    await confirm!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.moveFile).toHaveBeenCalledWith('a.iso', 'movie')
   })
 
   /* ------------------------------ 上传到网盘：目标目录选择器 ------------------------------ */
@@ -448,8 +481,9 @@ it('每行按扩展名显示不同图标', async () => {
 
   async function openUploadDialog(wrapper: any) {
     const row = wrapper.findAll('.file-row').find((r: any) => r.text().includes('a.iso'))!
-    const button = row.findAll('button').find((b: any) => b.text().includes('上传'))!
-    await button.trigger('click')
+    await row.trigger('contextmenu')
+    const entry = wrapper.findAll('.context-item').find((b: any) => b.text().includes('上传到网盘'))!
+    await entry.trigger('click')
     await flushPromises()
   }
 

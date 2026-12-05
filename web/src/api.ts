@@ -257,6 +257,16 @@ export const api = {
       { method: 'POST' },
     ),
 
+  /** 在下载目录内部移动文件/文件夹（目标目录已存在同名项目时后端会 409） */
+  moveFile: (path: string, to: string) =>
+    request<{ ok: boolean; name: string; path: string }>(
+      '/api/files/move?path=' +
+        encodeURIComponent(path) +
+        '&to=' +
+        encodeURIComponent(to),
+      { method: 'POST' },
+    ),
+
   /* ---------------- 网盘 ---------------- */
 
   cloudProviders: () =>
