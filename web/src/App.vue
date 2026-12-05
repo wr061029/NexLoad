@@ -66,7 +66,7 @@ async function logout() {
 </script>
 
 <template>
-  <div class="shell" :class="{ bare: !showChrome }">
+  <div class="shell" :class="{ bare: !showChrome, 'custom-bg': !!theme.background }">
     <div class="bg-layer" :style="bgStyle" />
     <div class="bg-glass" />
 

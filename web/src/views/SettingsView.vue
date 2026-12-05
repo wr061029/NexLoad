@@ -234,9 +234,17 @@ async function onPickFile(event: Event) {
 
   uploading.value = true
   try {
-    await api.uploadThemeImage(file)
+    const image = await api.uploadThemeImage(file)
     await loadImages()
-    ElMessage.success('已上传，点「设为背景」应用')
+    // 上传就是为了用它：直接设为背景，少一步点击。
+    // 之前只提示"点「设为背景」应用"，很多人传完以为已经生效，
+    // 结果页面上什么都没变 —— 这就是"设了背景图却没突显出来"的一半原因。
+    try {
+      await applyBackground(image.url)
+      ElMessage.success('已上传并设为背景')
+    } catch {
+      ElMessage.warning('已上传，但设为背景失败，点图片上的「设为背景」再试一次')
+    }
   } catch (e) {
     ElMessage.error(e instanceof ApiError ? e.message : '上传失败')
   } finally {
@@ -245,11 +253,15 @@ async function onPickFile(event: Event) {
   }
 }
 
+async function applyBackground(url: string) {
+  const saved = await api.putSettings({ theme_background: url })
+  form.value = saved
+  setBackground(url)
+}
+
 async function useAsBackground(url: string) {
   try {
-    const saved = await api.putSettings({ theme_background: url })
-    form.value = saved
-    setBackground(url)
+    await applyBackground(url)
     ElMessage.success('背景已应用')
   } catch (e) {
     ElMessage.error(e instanceof ApiError ? e.message : '设置失败')
