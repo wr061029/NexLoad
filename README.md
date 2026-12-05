@@ -90,6 +90,12 @@ BT 相关设置项：
   就算绕过去，任务也会在下第一条流之前失败。
 - **未登录最高 480P**：接口里的 `accept_quality` 是"有哪些档"，不是"给你哪档"，
   写 4K 也没用。实际拿到的画质看返回的流 id，预览页会直接标出来。
+- **扫码登录**：设置页「B 站下载」里有扫码登录入口，点「扫码登录」会打开一个独立页面，
+  二维码在页面中间；**手机扫过之后二维码立即撤掉**，等手机确认登录后自动回到设置页。
+  登录后按账号权限给画质（默认「自动」= 有登录要最高档、没登录 480P），
+  也可以在同一个板块里把默认画质固定成 480P / 1080P / 4K 等。
+  Cookie 只存在本机数据库（`settings.bili_cookie`），接口不会回明文；画面请求
+  （CDN）不带 Cookie，登录态只用于解析。
 - **进度是累计曲线**：视频 + 音频的字节数加在一起算，合并阶段显示「合并中」，
   不是卡在 100%。
 - **临时文件**在下载目录的 `.bili/<标题>/` 下，合并成功自动删；任务取消/删除时
@@ -235,6 +241,7 @@ npm run build      # 产物在 web/dist，含 TS 类型检查
 |---|---|
 | `/login` | 单密码登录 |
 | `/bili` | B 站视频下载：粘贴链接/分享文案自动识别视频码，先预览标题、画质、大小再下载 |
+| `/bili/login` | 扫码登录 B 站（独立页面，扫码成功后二维码立即移除） |
 | `/tasks` | 任务列表：进度条、速度、来源标签、暂停/继续/取消/重试/删除、添加任务弹窗 |
 | `/settings` | 访问控制、镜像池（可单个测速）、下载参数、修改密码 |
 
@@ -245,7 +252,7 @@ npm run build      # 产物在 web/dist，含 TS 类型检查
 
 ```powershell
 cd web
-npm run test      # 112 个测试（10 个文件），跑在 jsdom 里
+npm run test      # 116 个测试（11 个文件），跑在 jsdom 里
 ```
 
 用 vitest + @vue/test-utils 把三个页面真的挂载起来，覆盖：模板渲染、按钮点击调用了
@@ -387,6 +394,10 @@ python -m app.engines.http <url> --json --quiet
 | POST | `/api/tasks` | `{"url","threads","priority","insecure"}` |
 | POST | `/api/bili/probe` | `{"url","page"}` 只解析：标题 / 画质 / 两条流大小 / 合集 / ffmpeg 是否就绪 |
 | POST | `/api/bili/tasks` | `{"items":[{"url","title"}],"priority"}` 批量建 B 站任务（合集），一集一个任务 |
+| POST | `/api/bili/login/qr` | 生成扫码登录二维码（返回内容地址 + key，图片由前端画） |
+| GET | `/api/bili/login/qr/{key}` | 轮询扫码状态：`pending` / `scanned` / `success` / `expired` |
+| GET | `/api/bili/login/state` | 当前 B 站登录态（不含 Cookie 明文） |
+| POST | `/api/bili/login/logout` | 退出 B 站登录，清掉本地 Cookie |
 | GET | `/api/tasks/{id}` | 详情 + 事件日志 |
 | POST | `/api/tasks/{id}/{action}` | `pause` / `resume` / `cancel` / `retry` |
 | DELETE | `/api/tasks/{id}` | `?delete_files=true` 同时删文件 |
@@ -427,6 +438,7 @@ paused --resume--> queued
 | `download_dir` | `./downloads` | 下载目录 |
 | `reserve_ratio` | 0.1 | 磁盘预留比例 |
 | `trust_proxy` | false | 是否信任 `X-Forwarded-For`（Docker + Nginx 下打开） |
+| `bili_qn` | 0 | B 站默认画质：0=自动（登录要最高档）/ 32=480P / 80=1080P / 120=4K … |
 
 ## 环境变量
 
@@ -471,7 +483,7 @@ web/                     Vue 3 前端工程
   src/ws.ts              WebSocket 进度 + 自动重连
   src/store.ts           极简全局状态
   src/views/             登录 / 任务 / 设置
-tests/                   393 个测试，全部走本地假服务器
+tests/                   401 个测试，全部走本地假服务器
 scripts/smoke.py         端到端冒烟测试
 scripts/check_contract.py 前后端字段契约检查
 ```
@@ -501,5 +513,5 @@ python scripts/smoke.py
 - 不做限速、代理、Cookie 登录态。
 - 还没接 Alembic：当前用 `create_all` 建表。表结构冻结（阶段 4）时会补基线迁移。
 - 前端打包体积约 1MB（Element Plus 全量引入），局域网内无感。真要减小可以改按需引入。
-- 前端有 112 个测试，但**没有视觉回归测试**：布局错位、配色、间距这类问题
+- 前端有 116 个测试，但**没有视觉回归测试**：布局错位、配色、间距这类问题
   机器测不出来，需要人眼看一遍。

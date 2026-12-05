@@ -634,11 +634,13 @@ class TaskManager:
                 "Docker 镜像已内置；本机请把 ffmpeg 放进 PATH 或项目 .tools/ 目录。")
 
         cookie = get_setting("bili_cookie", "") or ""
+        # 0 = 自动：引擎按"有没有登录"决定要 480P 还是最高档
+        qn = get_int("bili_qn", 0) or None
         registry.set_stage(task_id, "probing")
         repo.log_event(task_id, "解析 B 站视频信息…")
 
         try:
-            info = bili_engine.probe(task.source_url, cookie=cookie)
+            info = bili_engine.probe(task.source_url, qn=qn, cookie=cookie)
         except bili_engine.BiliError as exc:
             raise engine.DownloadError("B 站解析失败：%s" % exc)
 

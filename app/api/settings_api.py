@@ -19,6 +19,8 @@ EDITABLE = {
     "max_tasks_cloud", "cloud_threads",
     "reserve_ratio", "download_dir", "trust_proxy",
     "theme_background", "theme_color",
+    # B 站：0 = 自动（登录了要最高档，没登录 480P）
+    "bili_qn",
     # BT
     "bt_port", "bt_dht", "bt_dht_nodes", "bt_upload_limit_kb",
     "bt_connections_limit", "bt_seed_after_finish",
@@ -123,6 +125,16 @@ def update_settings(body: SettingsUpdate):
                 status_code=400,
                 detail="背景图必须是本程序上传的图片（在设置页上传后再选择）")
         values["theme_background"] = background
+
+    if "bili_qn" in values:
+        try:
+            qn = int(values["bili_qn"])
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="B 站画质必须是整数")
+        # 0 = 自动；其余是 B 站 playurl 的 qn（16=360P … 127=8K）
+        if qn != 0 and not (16 <= qn <= 127):
+            raise HTTPException(status_code=400, detail="B 站画质取值不合法")
+        values["bili_qn"] = qn
 
     for key, value in values.items():
         if key in INT_KEYS_MIN_0:

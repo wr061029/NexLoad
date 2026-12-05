@@ -10,7 +10,7 @@ from app.config import settings as cfg
 from app.db import repository as repo
 
 # 敏感字段：绝不出现在 API 的读接口里
-SECRET_KEYS = {"password_hash"}
+SECRET_KEYS = {"password_hash", "bili_cookie"}
 
 DEFAULTS = {
     # 访问控制：private = 只允许局域网；any = 允许所有来源；custom = 自定义网段
@@ -81,6 +81,10 @@ DEFAULTS = {
     # 等不到种子元数据的容忍时长（秒）。冷门种子做种的人可能很久才上线，
     # 等太短会误判成失败。
     "bt_metadata_timeout": 600,
+
+    # ---- B 站 ----
+    # 0 = 自动：登录了要最高档，没登录只能 480P（bili 引擎自己决定）
+    "bili_qn": 0,
 
     # ---- 邮件提醒 ----
     "mail_enabled": False,

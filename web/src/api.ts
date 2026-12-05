@@ -1,5 +1,7 @@
 import type {
+  BiliLoginState,
   BiliPreview,
+  BiliUser,
   CloudAccount,
   CloudListing,
   CloudProvider,
@@ -97,6 +99,22 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ items, priority }),
     }),
+
+  /* ---- B 站扫码登录 ---- */
+
+  /** 取二维码内容（URL + key）；图片由前端用 qrcode 库画 */
+  biliLoginQr: () =>
+    request<{ url: string; key: string }>('/api/bili/login/qr', { method: 'POST' }),
+
+  /** 轮询扫码状态：pending / scanned / expired / success / error */
+  biliLoginPoll: (key: string) =>
+    request<{ status: string; message?: string; user?: BiliUser }>(
+      '/api/bili/login/qr/' + encodeURIComponent(key),
+    ),
+
+  biliLoginState: () => request<BiliLoginState>('/api/bili/login/state'),
+
+  biliLogout: () => request<{ ok: boolean }>('/api/bili/login/logout', { method: 'POST' }),
 
   getTask: (id: number) => request<TaskItem>(`/api/tasks/${id}`),
 

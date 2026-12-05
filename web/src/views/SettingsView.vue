@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 
 import { api, ApiError } from '../api'
 import NavIcon from '../components/NavIcon.vue'
 import { COLOR_THEMES, setBackground, setColor } from '../theme'
-import type { MirrorTestResult, Settings, ThemeImage } from '../types'
+import type { BiliUser, MirrorTestResult, Settings, ThemeImage } from '../types'
+
+const router = useRouter()
 
 const loading = ref(true)
 const saving = ref(false)
@@ -18,6 +21,9 @@ const themeImages = ref<ThemeImage[]>([])
 const uploading = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 
+// B 站登录态：cookie 不回前端，只给"是否登录 + 昵称/头像"
+const bili = ref<{ loggedIn: boolean; user: BiliUser | null }>({ loggedIn: false, user: null })
+
 const oldPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
@@ -26,7 +32,41 @@ const changingPassword = ref(false)
 onMounted(() => {
   load()
   loadImages()
+  loadBili()
 })
+
+async function loadBili() {
+  try {
+    const data = await api.biliLoginState()
+    bili.value = { loggedIn: data.logged_in, user: data.user || null }
+  } catch {
+    // 读不到就当未登录，不影响其它设置
+  }
+}
+
+function goBiliLogin() {
+  router.push({ name: 'bili-login' })
+}
+
+async function logoutBili() {
+  try {
+    await api.biliLogout()
+    bili.value = { loggedIn: false, user: null }
+    ElMessage.success('已退出 B 站登录')
+  } catch (e) {
+    ElMessage.error(e instanceof ApiError ? e.message : '退出失败')
+  }
+}
+
+async function saveBiliQn() {
+  if (!form.value) return
+  try {
+    form.value = await api.putSettings({ bili_qn: form.value.bili_qn })
+    ElMessage.success('画质设置已保存')
+  } catch (e) {
+    ElMessage.error(e instanceof ApiError ? e.message : '保存失败')
+  }
+}
 
 const UPLOAD_ACCEPT = 'image/png,image/jpeg,image/webp'
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
@@ -774,6 +814,64 @@ async function changePassword() {
               </div>
             </div>
             <div v-else class="setting-hint">还没有上传过图片。</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="setting-block">
+        <h3>B 站下载</h3>
+
+        <div class="setting-row">
+          <div class="setting-label">账号</div>
+          <div class="setting-control">
+            <div v-if="bili.loggedIn" class="bili-account">
+              <img
+                v-if="bili.user?.face"
+                class="bili-avatar"
+                :src="bili.user.face"
+                referrerpolicy="no-referrer"
+                alt=""
+              />
+              <div class="bili-account-info">
+                <div class="bili-account-name">
+                  {{ bili.user?.name || '已登录' }}
+                  <span v-if="bili.user?.vip" class="bili-vip">大会员</span>
+                </div>
+                <div class="setting-hint">登录后能拿到更高画质；Cookie 只存在本机数据库里。</div>
+              </div>
+              <span class="spacer" />
+              <el-button size="small" @click="logoutBili">退出登录</el-button>
+            </div>
+
+            <div v-else class="bili-account">
+              <div class="bili-account-info">
+                <div class="bili-account-name">未登录</div>
+                <div class="setting-hint">
+                  未登录最高 480P。扫码登录后在手机上确认即可，不需要密码。
+                </div>
+              </div>
+              <span class="spacer" />
+              <el-button type="primary" @click="goBiliLogin">扫码登录</el-button>
+            </div>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-label">默认画质</div>
+          <div class="setting-control">
+            <el-select v-model="form.bili_qn" style="width: 220px" @change="saveBiliQn">
+              <el-option label="自动（登录后最高档）" :value="0" />
+              <el-option label="480P" :value="32" />
+              <el-option label="720P" :value="64" />
+              <el-option label="1080P" :value="80" />
+              <el-option label="1080P+" :value="112" />
+              <el-option label="1080P 60帧" :value="116" />
+              <el-option label="4K" :value="120" />
+              <el-option label="8K" :value="127" />
+            </el-select>
+            <div class="setting-hint">
+              没有对应权限的档位选了也拿不到，服务端会降到你有权限的最高档。
+            </div>
           </div>
         </div>
       </section>

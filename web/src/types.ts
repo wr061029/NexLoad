@@ -56,6 +56,19 @@ export interface BiliCollection {
   episodes: BiliEpisode[]
 }
 
+/** B 站账号（登录态） */
+export interface BiliUser {
+  mid: number
+  name: string
+  face: string
+  vip: boolean
+}
+
+export interface BiliLoginState {
+  logged_in: boolean
+  user: BiliUser | null
+}
+
 export interface BiliPreview {
   bvid: string | null
   aid: number | null
@@ -101,6 +114,8 @@ export interface Settings {
   theme_background: string
   /** 配色方案 id，见 theme.ts 的 COLOR_THEMES */
   theme_color: string
+  /** B 站默认画质：0 = 自动 */
+  bili_qn: number
   /* ---- BT ---- */
   bt_port: number
   bt_dht: boolean

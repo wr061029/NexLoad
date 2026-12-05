@@ -284,6 +284,94 @@ def cdn_headers():
     return {"Referer": REFERER, "User-Agent": USER_AGENT}
 
 
+# --------------------------------------------------------------------- 扫码登录
+
+PASSPORT = "https://passport.bilibili.com"
+
+# 轮询返回的 data.code → 界面状态。只有 0 才是真的登录成功。
+QR_STATUS = {
+    0: "success",
+    86101: "pending",     # 还没扫
+    86090: "scanned",     # 扫了，手机端还没点确认
+    86038: "expired",     # 二维码过期
+}
+
+# 登录会话要用的 cookie。SESSDATA 是身份，bili_jct 是写操作 token，
+# 另外两个是前端识别账号用的，一起存下来省得以后补。
+LOGIN_COOKIE_KEYS = ("SESSDATA", "bili_jct", "DedeUserID",
+                     "DedeUserID__ckMd5", "sid")
+
+
+def qr_generate(session=None):
+    """要一张登录二维码的"内容"。
+
+    返回的 url 是二维码里要装的东西，不是图片 —— 图片由前端用 qrcode
+    库画出来，这样不用把二维码图片往服务端存/转发。
+    """
+    payload = _api_json(
+        PASSPORT + "/x/passport-login/web/qrcode/generate", session=session)
+    data = payload.get("data") or {}
+    if not data.get("url") or not data.get("qrcode_key"):
+        raise BiliError("生成登录二维码失败：%s"
+                        % (payload.get("message") or "接口没有返回 qrcode_key"))
+    return {"url": data["url"], "key": data["qrcode_key"]}
+
+
+def qr_poll(key, session=None):
+    """查一次扫码状态；成功时把 Set-Cookie 里的会话凭据一起带回去。"""
+    client = session or requests
+    try:
+        resp = client.get(
+            PASSPORT + "/x/passport-login/web/qrcode/poll",
+            params={"qrcode_key": key},
+            headers=cdn_headers(),
+            timeout=TIMEOUT,
+        )
+    except requests.RequestException as exc:
+        raise BiliError("查询扫码状态失败：%s" % exc)
+
+    if resp.status_code >= 400:
+        raise BiliError("查询扫码状态失败：HTTP %s" % resp.status_code)
+
+    try:
+        payload = resp.json()
+    except ValueError:
+        raise BiliError("扫码接口返回的不是 JSON")
+
+    data = payload.get("data") or {}
+    code = int(data.get("code") or 0)
+    status = QR_STATUS.get(code, "error")
+
+    cookies = {}
+    if status == "success":
+        cookies = {
+            name: value
+            for name, value in resp.cookies.get_dict().items()
+            if name in LOGIN_COOKIE_KEYS
+        }
+
+    return {
+        "status": status,
+        "code": code,
+        "message": (data.get("message") or payload.get("message") or "").strip(),
+        "cookies": cookies,
+    }
+
+
+def account(cookie, session=None):
+    """用 cookie 问一次 nav：验证是否还有效，顺便拿昵称/头像。"""
+    payload = _api_json(API + "/x/web-interface/nav",
+                        cookie=cookie, session=session)
+    data = payload.get("data") or {}
+    return {
+        "logged_in": bool(data.get("isLogin")),
+        "mid": int(data.get("mid") or 0),
+        "name": (data.get("uname") or "").strip(),
+        "face": data.get("face") or "",
+        "vip": bool(int(data.get("vipStatus") or 0)),
+    }
+
+
 # --------------------------------------------------------------------- 元数据
 
 def fetch_view(bvid=None, aid=None, cookie="", session=None):

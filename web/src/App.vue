@@ -15,7 +15,9 @@ import { connectProgress, disconnectProgress } from './ws'
 const route = useRoute()
 const router = useRouter()
 
-const showChrome = computed(() => route.name !== 'login')
+const showChrome = computed(
+  () => route.name !== 'login' && route.name !== 'bili-login',
+)
 
 // 顶栏左侧显示当前页面名。原来的全局搜索框只在任务页有用，
 // 放在每页顶上纯占地方，已经挪到任务页的工具栏里。

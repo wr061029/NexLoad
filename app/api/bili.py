@@ -11,6 +11,7 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from app.core import settings_store as store
 from app.core.task_manager import manager
 from app.db import repository as repo
 from app.engines import bili as bili_engine
@@ -59,6 +60,75 @@ def _collection(collection):
     }
 
 
+# ------------------------------------------------------------------ 扫码登录
+#
+# 二维码内容在服务端拿，图片由前端画：B 站给的是"要编码进二维码的 URL"，
+# 不是图片文件。会话凭据（SESSDATA 等）只在轮询成功那一刻出现在 Set-Cookie 里，
+# 这里把它存进 settings，之后解析/下 CDN 都用它。
+
+@router.post("/login/qr")
+def login_qr():
+    try:
+        data = bili_engine.qr_generate()
+    except bili_engine.BiliError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"url": data["url"], "key": data["key"]}
+
+
+@router.get("/login/qr/{key}")
+def login_poll(key: str):
+    try:
+        result = bili_engine.qr_poll(key)
+    except bili_engine.BiliError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+    status = result["status"]
+    if status != "success":
+        return {"status": status, "message": result["message"]}
+
+    cookies = result.get("cookies") or {}
+    if not cookies.get("SESSDATA"):
+        return {"status": "error", "message": "登录成功但没拿到 SESSDATA，请重试"}
+
+    cookie = "; ".join("%s=%s" % (name, value) for name, value in cookies.items())
+
+    try:
+        user = bili_engine.account(cookie)
+    except bili_engine.BiliError as exc:
+        return {"status": "error", "message": "获取账号信息失败：%s" % exc}
+
+    if not user["logged_in"]:
+        return {"status": "error", "message": "Cookie 无效，请重新扫码"}
+
+    store.put("bili_cookie", cookie)
+    store.put("bili_user", user)
+    return {"status": "success", "user": user}
+
+
+@router.get("/login/state")
+def login_state():
+    cookie = store.get("bili_cookie", "") or ""
+    user = store.get("bili_user", {}) or {}
+    return {"logged_in": bool(cookie), "user": user if cookie else None}
+
+
+@router.post("/login/logout")
+def login_logout():
+    store.put("bili_cookie", "")
+    store.put("bili_user", {})
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ 预览 / 批量
+
+
+def _bili_login():
+    """当前登录态 + 默认画质，预览和任务共用同一套取值。"""
+    cookie = store.get("bili_cookie", "") or ""
+    qn = store.get_int("bili_qn", 0) or None
+    return cookie, qn
+
+
 @router.post("/probe")
 def probe(body: ProbeBody):
     text = (body.url or "").strip()
@@ -71,9 +141,14 @@ def probe(body: ProbeBody):
             detail="认不出这是 B 站视频：支持视频链接、b23.tv 短链、BV / av 号",
         )
 
+    cookie, qn = _bili_login()
     try:
         media = bili_engine.preview(
-            bili_engine.extract(text), page=max(1, int(body.page or 1)))
+            bili_engine.extract(text),
+            page=max(1, int(body.page or 1)),
+            qn=qn,
+            cookie=cookie,
+        )
     except bili_engine.BiliError as exc:
         # 引擎的报错是给人看的（番剧不支持、要登录、视频没了），原样透传
         raise HTTPException(status_code=400, detail=str(exc))

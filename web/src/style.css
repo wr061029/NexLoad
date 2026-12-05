@@ -2225,3 +2225,41 @@ html.dark {
   color: var(--text-faint);
   line-height: 1.2;
 }
+
+/* 设置页：B 站账号 */
+.bili-account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.bili-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--bg-panel-2);
+  flex: 0 0 auto;
+}
+
+.bili-account-info {
+  min-width: 0;
+}
+
+.bili-account-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.bili-vip {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: #f4c98a;
+  background: rgba(244, 201, 138, 0.14);
+  border: 1px solid rgba(244, 201, 138, 0.3);
+}
