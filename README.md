@@ -12,6 +12,9 @@
 
 > **需要 Python 3.12**（libtorrent 没有 3.13+ 的 wheel）。项目 `venv` 已经是 3.12.16。
 
+[![Docker Hub](https://img.shields.io/badge/Docker%20Hub-wwrcdcd%2Fnexload-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/wwrcdcd/nexload)
+[![GitHub release](https://img.shields.io/github/v/release/wr061029/NexLoad?color=3b8cff)](https://github.com/wr061029/NexLoad/releases)
+
 ## 架构
 
 ![架构](docs/architecture.png)
@@ -373,15 +376,30 @@ npm run test      # 116 个测试（11 个文件），跑在 jsdom 里
 对外只有一个端口 **8653**（容器内 nginx），静态资源和图片由 nginx 直接发，
 `/api` 和 `/ws` 反代给只监听 127.0.0.1:8388 的 uvicorn。
 
+镜像已发布到 Docker Hub：**[wwrcdcd/nexload](https://hub.docker.com/r/wwrcdcd/nexload)**
+（tags：`v0.2.0`、`latest`，仅 amd64）。
+
 ```powershell
-# 用导出的镜像包（推荐，不用联网构建）
-docker load -i nexload-vx.x.tar
+docker pull wwrcdcd/nexload:v0.2.0
 
 docker run -d --name nexload `
   -p 8653:8653 `
   -v D:\Downloads:/downloads `
   -v D:\NexLoad-data:/data `
-  nexload:x.x.x
+  wwrcdcd/nexload:v0.2.0
+```
+
+不想联网拉镜像，也可以用 Release 里的离线包（`docker load` 后本地叫 `nexload:0.2.0`）：
+
+```powershell
+# 用导出的镜像包（推荐，不用联网构建）
+docker load -i nexload-v0.2.tar
+
+docker run -d --name nexload `
+  -p 8653:8653 `
+  -v D:\Downloads:/downloads `
+  -v D:\NexLoad-data:/data `
+  nexload:0.2.0
 ```
 
 或者用 compose：

@@ -113,6 +113,9 @@ STARTUP = """NexLoad v0.2
 
   docker load -i nexload-v0.2.tar
 
+  # 也可以直接从 Docker Hub 拉（amd64）：
+  #   docker pull wwrcdcd/nexload:v0.2.0
+
   docker run -d --name nexload ^
     -p 8653:8653 ^
     -v D:\\Downloads:/downloads ^
