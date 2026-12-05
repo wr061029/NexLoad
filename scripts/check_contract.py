@@ -27,7 +27,10 @@ TASK_DETAIL_FIELDS = TASK_FIELDS + ["events"]
 
 SETTINGS_FIELDS = [
     "access_mode", "access_cidrs", "mirrors", "threads", "block_mb",
-    "max_tasks", "retries", "reserve_ratio", "download_dir", "trust_proxy",
+    # 并发槽按协议分开了，旧的 max_tasks 已经不存在（脚本之前一直漏改，
+    # 每次跑都报"缺少 max_tasks"，真问题会被这条假失败淹掉）
+    "max_tasks_http", "max_tasks_bt", "max_tasks_cloud", "cloud_threads",
+    "retries", "reserve_ratio", "download_dir", "trust_proxy",
     "password_set",
 ]
 
