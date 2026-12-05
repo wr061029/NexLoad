@@ -365,21 +365,22 @@ npm run test      # 116 个测试（11 个文件），跑在 jsdom 里
 
 `vitest.config.ts` 会把临时目录指到 `web/.tmp` —— 这台机器的系统 `%TEMP%` 不可写。
 
-## Docker 部署
+## Docker 部署（强力推荐！！！）
 
+**由于本项目用到的环境极多，一不小心可能就会造成扎环境，所以没有计算机基础的小白请直接使用docker进行搭建**
 单容器，nginx 与 uvicorn 由 supervisord 管，tini 作 PID 1。
 对外只有一个端口 **8653**（容器内 nginx），静态资源和图片由 nginx 直接发，
 `/api` 和 `/ws` 反代给只监听 127.0.0.1:8388 的 uvicorn。
 
 ```powershell
 # 用导出的镜像包（推荐，不用联网构建）
-docker load -i nexload-v0.2.tar
+docker load -i nexload-vx.x.tar
 
 docker run -d --name nexload `
   -p 8653:8653 `
   -v D:\Downloads:/downloads `
   -v D:\NexLoad-data:/data `
-  nexload:0.2.0
+  nexload:x.x.x
 ```
 
 或者用 compose：
