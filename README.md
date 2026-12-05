@@ -1,3 +1,5 @@
+![NexLoad](docs/poster.png)
+
 # NexLoad
 
 多协议离线下载管理器（自托管）。
@@ -9,6 +11,10 @@
 - **v0.2 新增**：B 站视频下载与扫码登录、文件移动、半透明背景
 
 > **需要 Python 3.12**（libtorrent 没有 3.13+ 的 wheel）。项目 `venv` 已经是 3.12.16。
+
+## 架构
+
+![架构](docs/architecture.png)
 
 ## 界面预览
 
@@ -381,7 +387,8 @@ docker compose restart nexload                       # 重启，任务会自动�
 
 ### 镜像与架构
 
-镜像基于 `python:3.12-slim-bookworm` + `debian:bookworm` 的 apt 包，**只构建了 amd64**。
+镜像基于 `python:3.12-slim`（Debian）+ apt 的 nginx / supervisor，**只构建了 amd64**。
+ffmpeg 来自 pip 的 `imageio-ffmpeg`（静态二进制），不额外占系统包。
 ARM64（群晖等）需要在目标机器或 buildx 上重新构建：
 
 ```powershell
@@ -390,158 +397,3 @@ docker buildx build --platform linux/arm64 -f docker/Dockerfile -t nexload:0.2.0
 
 ARM64 的可行性是够的（依赖都是纯 Python 或 Debian 官方包），但我没有 ARM 设备，
 **没有实测过**，不要当成已支持。
-
-## 命令行下载（不需要起服务）
-
-```powershell
-python -m app.engines.http <url> -o downloads -t 8
-python -m app.engines.http <url> --json --quiet
-```
-
-| 参数 | 说明 |
-|---|---|
-| `-o, --out` | 保存目录，默认 `./downloads` |
-| `-t, --threads` | 分块线程数，默认 8 |
-| `-b, --block-mb` | 分块大小上限（MB） |
-| `--force` | 目标已存在时覆盖 |
-| `--no-resume` | 丢弃已完成的块 |
-| `--insecure` | 跳过 HTTPS 证书校验 |
-| `--quiet` / `--json` | 静默 / 输出 JSON |
-
-## HTTP API
-
-除 `/api/health`、`/api/auth/login`、`/api/auth/status` 外，全部需要登录。
-认证方式是 cookie（`nexload_session`），也支持 `X-API-Token` 头。
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/health` | 健康检查（免认证，只回状态词） |
-| POST | `/api/auth/login` | `{"password": "..."}` |
-| POST | `/api/auth/logout` | 注销当前会话 |
-| POST | `/api/auth/password` | `{"old","new"}`，改完所有会话失效 |
-| GET | `/api/auth/status` | 是否已登录 |
-| GET | `/api/tasks` | 任务列表 |
-| POST | `/api/tasks` | `{"url","threads","priority","insecure"}` |
-| POST | `/api/bili/probe` | `{"url","page"}` 只解析：标题 / 画质 / 两条流大小 / 合集 / ffmpeg 是否就绪 |
-| POST | `/api/bili/tasks` | `{"items":[{"url","title"}],"priority"}` 批量建 B 站任务（合集），一集一个任务 |
-| POST | `/api/bili/login/qr` | 生成扫码登录二维码（返回内容地址 + key，图片由前端画） |
-| GET | `/api/bili/login/qr/{key}` | 轮询扫码状态：`pending` / `scanned` / `success` / `expired` |
-| GET | `/api/bili/login/state` | 当前 B 站登录态（不含 Cookie 明文） |
-| POST | `/api/bili/login/logout` | 退出 B 站登录，清掉本地 Cookie |
-| GET | `/api/tasks/{id}` | 详情 + 事件日志 |
-| POST | `/api/tasks/{id}/{action}` | `pause` / `resume` / `cancel` / `retry` |
-| DELETE | `/api/tasks/{id}` | `?delete_files=true` 同时删文件 |
-| GET | `/api/settings` | 读配置（不含密码哈希） |
-| PUT | `/api/settings` | `{"values": {...}}` |
-| POST | `/api/settings/mirrors/test` | `{"prefix": "https://..."}` 测镜像 |
-| WS | `/ws` | 每 300ms 推一次任务进度 |
-
-## 任务状态机
-
-```
-queued --start--> downloading --finish--> completed
-  |                  |   |
-  | pause            |   +--fail--> failed --resume--> queued
-  v                  |
-paused --resume--> queued
-
-任意非终态 --cancel--> cancelled
-```
-
-`verifying` / `seeding` 是 BT 专用，建在枚举里但阶段 2 不走。
-改状态只能通过 `TaskManager.transition()`，它在 `core/states.py` 的转移表里查，
-非法转移直接抛异常 —— 不会出现"状态莫名其妙变了"。
-
-## 配置项
-
-存在数据库 `settings` 表，Web 设置页改的就是这些。
-
-| 键 | 默认 | 说明 |
-|---|---|---|
-| `access_mode` | `private` | `private` 仅局域网 / `any` 所有来源 / `custom` 自定义网段 |
-| `access_cidrs` | 空 | `access_mode=custom` 时生效，逗号分隔 CIDR |
-| `mirrors` | 3 个预置 | GitHub 镜像前缀列表 |
-| `threads` | 8 | 每任务分块线程数 |
-| `block_mb` | 8 | 分块大小上限 |
-| `max_tasks` | 3 | 同时下载的任务数 |
-| `retries` | 3 | 单块重试次数 |
-| `download_dir` | `./downloads` | 下载目录 |
-| `reserve_ratio` | 0.1 | 磁盘预留比例 |
-| `trust_proxy` | false | 是否信任 `X-Forwarded-For`（Docker + Nginx 下打开） |
-| `bili_qn` | 0 | B 站默认画质：0=自动（登录要最高档）/ 32=480P / 80=1080P / 120=4K … |
-
-## 环境变量
-
-| 变量 | 说明 |
-|---|---|
-| `NEXLOAD_PASSWORD` | 首次启动的初始密码（至少 8 位） |
-| `NEXLOAD_DATA_DIR` | 数据目录（数据库），默认 `./data` |
-| `NEXLOAD_DOWNLOAD_DIR` | 下载目录 |
-| `NEXLOAD_PORT` | `python -m app.main` 时的监听端口 |
-| `NEXLOAD_THREADS` / `NEXLOAD_BLOCK_MB` / `NEXLOAD_RETRIES` | 下载参数默认值 |
-| `NEXLOAD_MIRRORS` | 镜像前缀，逗号分隔 |
-| `NEXLOAD_LOG_LEVEL` | 日志级别 |
-
-**忘记密码**：设好 `NEXLOAD_PASSWORD`，删除 `data/nexload.db` 里 `settings` 表的
-`password_hash` 那一行，重启即可重新初始化。
-
-## 目录
-
-```
-app/
-  main.py                应用装配：中间件、路由、启动恢复
-  config.py              环境变量配置
-  common/paths.py        文件名清洗、磁盘空间
-  common/logging.py      日志
-  db/models.py           5 张业务表 + settings + sessions
-  db/session.py          连接、WAL、全局写锁
-  db/repository.py       唯一的 SQL 出口
-  core/states.py         状态机（8 状态 + 转移表）
-  core/task_manager.py   状态变更唯一入口 + 下载线程生命周期
-  core/scheduler.py      并发槽、优先级、只补空位
-  core/registry.py       线程 -> async 的进度桥
-  core/settings_store.py 配置读写 + 缓存
-  engines/source.py      镜像源池（按 源+域名 记健康状态）
-  engines/http.py        探测 / 分块 / 续传 / 合并 / 校验
-  engines/bili.py        B 站解析（WBI 签名）/ 两流下载 / ffmpeg 合并
-  security/password.py   argon2
-  security/sessions.py   会话（库里只存 token 的 sha256）
-  api/                   deps / auth / tasks / settings / health / ws
-  web/routes.py          托管 web/dist + SPA fallback
-web/                     Vue 3 前端工程
-  src/api.ts             接口封装（含 401 处理）
-  src/ws.ts              WebSocket 进度 + 自动重连
-  src/store.ts           极简全局状态
-  src/views/             登录 / 任务 / 设置
-tests/                   401 个测试，全部走本地假服务器
-scripts/smoke.py         端到端冒烟测试
-scripts/check_contract.py 前后端字段契约检查
-```
-
-## 测试
-
-```powershell
-python -m pytest -v
-```
-
-不联网。假服务器可模拟：正常 Range、忽略 Range、404、短响应、慢速、ETag 变化。
-
-端到端（要起服务）：
-
-```powershell
-$env:NEXLOAD_PASSWORD = "testpass123"
-python -m uvicorn app.main:app --port 8388 --workers 1
-python scripts/smoke.py
-```
-
-## 已知限制
-
-- 单流下载（服务器不支持 Range）不支持续传，中断只能重下。
-- 块数上限 64：4.4GB 文件的请求约 71MB 一块。这是为了压住请求数
-  —— 实测 `mirrors.163.com` 在密集请求下会返回 503。
-  续传粒度不受影响，因为块内部也支持从已写字节处接着下。
-- 不做下载限速、代理；HTTP 任务没有 Cookie 登录态（B 站登录是单独一套）。
-- 数据库结构由 Alembic 管理，启动时自动迁移；不用手工改库。
-- 前端打包体积约 1MB（Element Plus 全量引入），局域网内无感。真要减小可以改按需引入。
-- 前端有 116 个测试，但**没有视觉回归测试**：布局错位、配色、间距这类问题
-  机器测不出来，需要人眼看一遍。

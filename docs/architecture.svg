@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1320"/>
+      <stop offset="0.55" stop-color="#0e1726"/>
+      <stop offset="1" stop-color="#121a2e"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3b8cff"/>
+      <stop offset="1" stop-color="#6fb1ff"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#4f6b91"/>
+    </marker>
+    <style>
+      .title { fill: #e7eefa; font: 700 40px "Segoe UI", "Microsoft YaHei", sans-serif; }
+      .subtitle { fill: #8ba0bb; font: 400 18px "Segoe UI", "Microsoft YaHei", sans-serif; }
+      .layer { fill: #5f7391; font: 600 15px "Segoe UI", "Microsoft YaHei", sans-serif; letter-spacing: 2px; }
+      .box-title { fill: #e7eefa; font: 600 21px "Segoe UI", "Microsoft YaHei", sans-serif; }
+      .box-sub { fill: #8ba0bb; font: 400 15px "Segoe UI", "Microsoft YaHei", sans-serif; }
+      .box { fill: #131f30; stroke: #2a3b55; stroke-width: 1.5; }
+      .box-accent { fill: #15263f; stroke: #3b8cff; stroke-width: 1.5; }
+      .arrow { stroke: #4f6b91; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .note { fill: #6f86a6; font: 400 14px "Segoe UI", "Microsoft YaHei", sans-serif; }
+      .dash { fill: none; stroke: #2b3d58; stroke-width: 1.5; stroke-dasharray: 7 7; }
+      .tag { fill: #0f1a2b; stroke: #2a3b55; stroke-width: 1; }
+      .tag-text { fill: #8ba0bb; font: 500 13px "Segoe UI", "Microsoft YaHei", sans-serif; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="900" fill="url(#bg)"/>
+
+  <text class="title" x="80" y="72">NexLoad 架构</text>
+  <text class="subtitle" x="80" y="106">单容器 · 一个端口 · 多协议下载</text>
+
+  <!-- Docker 容器范围（浏览器在容器外） -->
+  <rect class="dash" x="56" y="238" width="1488" height="606" rx="22"/>
+  <rect class="tag" x="1300" y="222" width="236" height="32" rx="16"/>
+  <text class="tag-text" x="1418" y="243" text-anchor="middle">Docker 单容器 · nginx :8653</text>
+
+  <!-- Web UI -->
+  <text class="layer" x="80" y="172">WEB UI</text>
+  <rect class="box-accent" x="520" y="140" width="560" height="86" rx="14"/>
+  <text class="box-title" x="800" y="178" text-anchor="middle">浏览器 · Vue 3 单页应用</text>
+  <text class="box-sub" x="800" y="205" text-anchor="middle">总览 / 任务 / 文件管理 / 网盘 / B 站 / 设置</text>
+
+  <line class="arrow" x1="800" y1="226" x2="800" y2="258"/>
+
+  <!-- API -->
+  <text class="layer" x="80" y="282">API</text>
+  <rect class="box" x="500" y="268" width="600" height="86" rx="14"/>
+  <text class="box-title" x="800" y="306" text-anchor="middle">FastAPI + WebSocket</text>
+  <text class="box-sub" x="800" y="333" text-anchor="middle">REST 接口 / 进度推送 / 单密码认证</text>
+
+  <line class="arrow" x1="800" y1="354" x2="800" y2="386"/>
+
+  <!-- Core -->
+  <text class="layer" x="80" y="410">CORE</text>
+  <rect class="box" x="80" y="392" width="342" height="96" rx="14"/>
+  <text class="box-title" x="251" y="432" text-anchor="middle">任务管理器</text>
+  <text class="box-sub" x="251" y="459" text-anchor="middle">状态机 · 生命周期 · 事件日志</text>
+
+  <rect class="box" x="442" y="392" width="342" height="96" rx="14"/>
+  <text class="box-title" x="613" y="432" text-anchor="middle">调度器</text>
+  <text class="box-sub" x="613" y="459" text-anchor="middle">并发槽 · 优先级 · 自动补位</text>
+
+  <rect class="box" x="804" y="392" width="342" height="96" rx="14"/>
+  <text class="box-title" x="975" y="432" text-anchor="middle">配置 / 设置</text>
+  <text class="box-sub" x="975" y="459" text-anchor="middle">SQLite 键值 · 缓存 · 热更新</text>
+
+  <rect class="box" x="1166" y="392" width="342" height="96" rx="14"/>
+  <text class="box-title" x="1337" y="432" text-anchor="middle">邮件提醒</text>
+  <text class="box-sub" x="1337" y="459" text-anchor="middle">后台线程 · 批量合并 · 失败不影响任务</text>
+
+  <line class="arrow" x1="800" y1="488" x2="800" y2="520"/>
+
+  <!-- Engines -->
+  <text class="layer" x="80" y="544">ENGINES</text>
+  <rect class="box" x="80" y="526" width="275" height="96" rx="14"/>
+  <text class="box-title" x="217" y="566" text-anchor="middle">HTTP / HTTPS</text>
+  <text class="box-sub" x="217" y="593" text-anchor="middle">分块 · 续传 · 镜像池</text>
+
+  <rect class="box" x="371" y="526" width="275" height="96" rx="14"/>
+  <text class="box-title" x="508" y="566" text-anchor="middle">BT / Magnet</text>
+  <text class="box-sub" x="508" y="593" text-anchor="middle">libtorrent · DHT</text>
+
+  <rect class="box-accent" x="662" y="526" width="275" height="96" rx="14"/>
+  <text class="box-title" x="799" y="566" text-anchor="middle">B 站</text>
+  <text class="box-sub" x="799" y="593" text-anchor="middle">两流下载 · 合并 · 合集</text>
+
+  <rect class="box" x="953" y="526" width="275" height="96" rx="14"/>
+  <text class="box-title" x="1090" y="566" text-anchor="middle">百度网盘</text>
+  <text class="box-sub" x="1090" y="593" text-anchor="middle">共享链接 · 直链刷新</text>
+
+  <rect class="box" x="1244" y="526" width="275" height="96" rx="14"/>
+  <text class="box-title" x="1381" y="566" text-anchor="middle">FTP / SFTP</text>
+  <text class="box-sub" x="1381" y="593" text-anchor="middle">单连接 · .part 续传</text>
+
+  <line class="arrow" x1="800" y1="622" x2="800" y2="654"/>
+
+  <!-- Storage -->
+  <text class="layer" x="80" y="678">STORAGE</text>
+  <rect class="box" x="80" y="660" width="466" height="96" rx="14"/>
+  <text class="box-title" x="313" y="700" text-anchor="middle">SQLite</text>
+  <text class="box-sub" x="313" y="727" text-anchor="middle">任务 / 设置 / 会话 · Alembic 迁移</text>
+
+  <rect class="box" x="566" y="660" width="466" height="96" rx="14"/>
+  <text class="box-title" x="799" y="700" text-anchor="middle">downloads/ 与 .cache/</text>
+  <text class="box-sub" x="799" y="727" text-anchor="middle">成品文件 · 分片与续传元数据</text>
+
+  <rect class="box" x="1052" y="660" width="466" height="96" rx="14"/>
+  <text class="box-title" x="1285" y="700" text-anchor="middle">ffmpeg</text>
+  <text class="box-sub" x="1285" y="727" text-anchor="middle">B 站音视频合并（imageio-ffmpeg）</text>
+
+  <text class="note" x="80" y="812">所有下载都进同一个任务队列；状态只能经 TaskManager 变更，前端通过 WebSocket 实时同步。</text>
+  <text class="note" x="1520" y="812" text-anchor="end">NexLoad v0.2</text>
+</svg>
