@@ -2,14 +2,40 @@
 
 多协议离线下载管理器（自托管）。
 
-- **阶段 1 完成**：下载引擎（探测 / 分块 / 续传 / 校验 / 镜像源池）
-- **阶段 2 完成**：任务系统 + SQLite + 调度 + FastAPI + 单密码认证 + WebSocket 进度
-- **阶段 3 完成**：Vue 3 前端（登录 / 任务列表 / 设置页 / 实时进度）
-- **阶段 4 完成**：BT / Magnet 下载 + 背景图片更换
-- **新增**：B 站视频下载（`bili` 协议，音视频两条流 + ffmpeg 合并）
-- 已打包验证：单容器 nginx + supervisord（暂不推进）
+- **多协议**：HTTP / HTTPS、BT / Magnet、B 站（含合集与扫码登录）、百度网盘、FTP / SFTP
+- **任务系统**：SQLite 持久化 + 队列调度 + 断点续传 + 实时进度（WebSocket）
+- **Web 面板**：总览仪表盘、下载任务、文件管理（右键操作 / 移动）、网盘、FTP、设置
+- **部署**：单密码 + 局域网白名单，Docker 单容器（nginx + uvicorn），一个端口 8653
+- **v0.2 新增**：B 站视频下载与扫码登录、文件移动、半透明背景
 
 > **需要 Python 3.12**（libtorrent 没有 3.13+ 的 wheel）。项目 `venv` 已经是 3.12.16。
+
+## 界面预览
+
+> 截图使用演示数据，不是真实下载记录。
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/01-login.png" width="400"><br><sub>登录页：单密码 + 自定义背景</sub></td>
+    <td align="center"><img src="docs/screenshots/02-dashboard.png" width="400"><br><sub>总览：速度趋势 / 任务进度 / 磁盘与系统状态</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/03-tasks.png" width="400"><br><sub>下载任务：进度、状态、暂停 / 重试 / 取消</sub></td>
+    <td align="center"><img src="docs/screenshots/11-add-task.png" width="400"><br><sub>添加任务：HTTP / 磁力 / B 站链接都走这里</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/04-bili-preview.png" width="400"><br><sub>B 站：先解析预览，再决定下不下</sub></td>
+    <td align="center"><img src="docs/screenshots/09-bili-collection.png" width="400"><br><sub>合集：一集一个任务，可勾选批量下载</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/05-bili-login.png" width="400"><br><sub>B 站扫码登录：扫过之后二维码立即消失</sub></td>
+    <td align="center"><img src="docs/screenshots/07-settings-bili.png" width="400"><br><sub>设置：B 站账号与默认画质</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/06-files.png" width="400"><br><sub>文件管理：下载目录浏览</sub></td>
+    <td align="center"><img src="docs/screenshots/10-files-menu.png" width="400"><br><sub>文件管理：下载 / 打包 / 移动 / 删除都在右键菜单</sub></td>
+  </tr>
+</table>
 
 ## 支持的协议
 
