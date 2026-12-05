@@ -141,10 +141,6 @@ async function start() {
         />
         <el-button type="primary" :loading="parsing" @click="parse">解析</el-button>
       </div>
-      <div class="panel-note">
-        链接里的视频码会自动识别（BV / av / b23 短链 / 整段分享文案）。下载开始后它就是一个普通任务：
-        在「下载任务」里能暂停、取消、重试，在「总览」的进度卡片里也能看到。
-      </div>
 
       <div v-if="error" class="bili-error">{{ error }}</div>
     </section>
