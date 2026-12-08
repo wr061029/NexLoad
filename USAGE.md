@@ -26,6 +26,7 @@
 | 你的情况 | 用哪种 | 之后打开 |
 |---|---|---|
 | Windows，只想用 | [一键安装](#windows一键安装推荐) | `http://127.0.0.1:8388` |
+| Linux 服务器 / VPS / 树莓派 | [install.sh](#linux两条命令tar-gz) | `http://<机器IP>:8388` |
 | NAS / 软路由 / 想常驻、开机自动起 | [Docker](#docker推荐常驻) | `http://<机器IP>:8653` |
 | 想改代码 | [源码](#源码开发用) | `http://127.0.0.1:8388` |
 
@@ -53,6 +54,68 @@
 
 > 想让局域网里别的设备也能用：启动前在同一个窗口执行
 > `set NEXLOAD_BIND=0.0.0.0`，再双击 `启动.cmd`。
+
+### Linux：两条命令（tar.gz）
+
+```bash
+tar xzf NexLoad-v0.2-linux.tar.gz
+cd NexLoad-v0.2
+./install.sh          # 建 venv + 装依赖，不需要 root
+./start.sh            # 默认 http://127.0.0.1:8388
+```
+
+`install.sh` 做的事和 Windows 版一样：找一个 **3.11 ~ 3.13 的 64 位 `python3`**
+（依次试 `$PYTHON`、`python3.12`、`python3.13`、`python3.11`、`python3`），
+在项目里建 `venv/`，装依赖，最后校验 `libtorrent` 和 `ffmpeg`。
+
+两个 Linux 特有的细节：
+
+- **不需要 sudo**。Debian / Ubuntu 的精简镜像常常没装 `python3-venv`，
+  `python3 -m venv` 会直接失败（ensurepip 不存在）。安装脚本遇到这种情况会自动
+  退到 `python3 -m venv --without-pip` + 官方 `get-pip.py`，照样能装完。
+- **没有合适的 `python3` 时会直接告诉你怎么装**，例如 Ubuntu：
+
+  ```bash
+  sudo apt install -y python3.12 python3.12-venv
+  ```
+
+常用参数：
+
+```bash
+NEXLOAD_BIND=0.0.0.0 ./start.sh      # 局域网可访问
+NEXLOAD_PORT=9000 ./start.sh         # 换端口
+NEXLOAD_PASSWORD=你的密码 ./start.sh  # 设初始密码
+./install.sh --mirror                # 直接走国内镜像
+PYTHON=/usr/bin/python3.12 ./install.sh   # 指定解释器
+```
+
+> **Alpine / musl 用户**：libtorrent 只发 glibc 的 wheel，Alpine 上装不了 BT 引擎。
+> 安装脚本会提示这一点；那种环境请直接用 Docker（镜像基于 Debian）。
+
+**开机自启（systemd）**，把路径换成你解压的位置：
+
+```ini
+# /etc/systemd/system/nexload.service
+[Unit]
+Description=NexLoad
+After=network-online.target
+
+[Service]
+Type=simple
+User=yourname
+WorkingDirectory=/opt/NexLoad-v0.2
+ExecStart=/opt/NexLoad-v0.2/start.sh
+Restart=on-failure
+Environment=NEXLOAD_BIND=0.0.0.0
+Environment=NEXLOAD_PORT=8388
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now nexload
+```
 
 ### Docker（推荐常驻）
 
@@ -337,7 +400,10 @@ venv/                     ← 依赖环境（可以删，删了重装即可）
 
 | 症状 | 原因 / 处理 |
 |---|---|
-| `pip install` 报 `No matching distribution found for libtorrent` | 你的 Python 是 3.14+。删掉 `venv\` 重跑「一键安装.cmd」，它会用 3.12 |
+| `pip install` 报 `No matching distribution found for libtorrent` | 你的 Python 是 3.14+。删掉 `venv\` 重跑「一键安装.cmd」，它会用 3.12（Linux 上 `rm -rf venv && ./install.sh`） |
+| Linux：`./install.sh: Permission denied` | 权限位丢了（用别的工具解压/传文件时常见）：`chmod +x install.sh start.sh` |
+| Linux：`python3 -m venv` 报 ensurepip is not available | Debian/Ubuntu 缺 `python3-venv`。不用手动装——`install.sh` 会自动用 `--without-pip` + `get-pip.py` 绕过，全程不需要 sudo |
+| Alpine / musl 上装不上 libtorrent | musl 没有预编译 wheel，用 Docker 方式 |
 | 双击 `一键安装.cmd` 一闪而过 | 在 cmd 里手动跑一遍看报错：`一键安装.cmd`（或在项目根目录 `powershell -ExecutionPolicy Bypass -File scripts\install.ps1`） |
 | 双击 `启动.cmd` 说没装依赖 | 先跑 `一键安装.cmd` |
 | 页面打不开 / 端口被占 | 换端口：`set NEXLOAD_PORT=9000` 再启动；Docker 改 `-p` 左侧 |

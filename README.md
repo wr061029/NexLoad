@@ -281,12 +281,24 @@ BT 相关设置项：
 
 ## 快速开始
 
-**拿到发布包（zip）**：双击两个文件就够了。
+**Windows（zip）**：双击两个文件就够了。
 
 1. **`一键安装.cmd`** —— 找一个 3.11~3.13 的 64 位 Python；一个都没有就问你一句，
    把 3.12 装进本项目的 `.python\`（不改系统 PATH）；然后建 venv、装依赖，
    PyPI 连不上会自动换清华 / 阿里云镜像重试。
 2. **`启动.cmd`** —— 浏览器打开 <http://127.0.0.1:8388>，首次启动打印随机密码。
+
+**Linux（tar.gz）**：两条命令。
+
+```bash
+tar xzf NexLoad-v0.2-linux.tar.gz && cd NexLoad-v0.2
+./install.sh && ./start.sh          # 默认 http://127.0.0.1:8388
+```
+
+需要 3.11~3.13 的 `python3`（libtorrent 只发到这个范围）。
+Debian / Ubuntu 上没装 `python3-venv` 也没关系 —— 安装脚本会退到
+`venv --without-pip` + `get-pip.py`，**全程不需要 sudo**。
+局域网访问用 `NEXLOAD_BIND=0.0.0.0 ./start.sh`；常驻建议配 systemd，见 [USAGE](USAGE.md)。
 
 **从源码开发**（自己已有 Python 3.12）：
 
