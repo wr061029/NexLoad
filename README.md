@@ -10,7 +10,9 @@
 - **部署**：单密码 + 局域网白名单，Docker 单容器（nginx + uvicorn），一个端口 8653
 - **v0.2 新增**：B 站视频下载与扫码登录、文件移动、半透明背景
 
-> **需要 Python 3.12**（libtorrent 没有 3.13+ 的 wheel）。项目 `venv` 已经是 3.12.16。
+> **需要 Python 3.11 ~ 3.13（64 位）**：libtorrent 只发布到这个范围的预编译包，
+> 在 3.14 上 `pip install` 会直接报 `No matching distribution found`，一个依赖都装不上。
+> 拿到 zip 的人不用管这些 —— 双击「一键安装.cmd」，它会自己挑版本、缺就装、装不上就换镜像。
 
 [![Docker Hub](https://img.shields.io/badge/Docker%20Hub-wwrcdcd%2Fnexload-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/wwrcdcd/nexload)
 [![GitHub release](https://img.shields.io/github/v/release/wr061029/NexLoad?color=3b8cff)](https://github.com/wr061029/NexLoad/releases)
@@ -276,15 +278,23 @@ BT 相关设置项：
 
 ## 快速开始
 
+**拿到发布包（zip）**：双击两个文件就够了。
+
+1. **`一键安装.cmd`** —— 找一个 3.11~3.13 的 64 位 Python；一个都没有就问你一句，
+   把 3.12 装进本项目的 `.python\`（不改系统 PATH）；然后建 venv、装依赖，
+   PyPI 连不上会自动换清华 / 阿里云镜像重试。
+2. **`启动.cmd`** —— 浏览器打开 <http://127.0.0.1:8388>，首次启动打印随机密码。
+
+**从源码开发**（自己已有 Python 3.12）：
+
 ```powershell
 python -m venv venv
-.\venv\Scripts\activate
-pip install -e ".[dev]"
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+.\venv\Scripts\python.exe -m pip install -e ".[dev]"   # 跑测试才需要
 
 # 设初始密码（不设也可以，会随机生成并打印在启动日志里）
 $env:NEXLOAD_PASSWORD = "你的密码至少8位"
 
-# 启动（首次会自动构建前端）
 scripts\run.cmd
 ```
 
@@ -293,7 +303,8 @@ scripts\run.cmd
 - 局域网访问：`$env:NEXLOAD_BIND = "0.0.0.0"` 后重新启动。
 - 为什么用 `.cmd` 而不是 `.ps1`：Windows 默认执行策略禁止运行 ps1，
   且 PowerShell 5.1 会用 ANSI 码页读 UTF-8 无 BOM 的脚本，中文会乱码。
-  `.cmd` 两个问题都没有。
+  `.cmd` 两个问题都没有（`install.ps1` 带 BOM 并由 `.cmd` 调用，绕开这两点）。
+- 已经有 3.12 不想让它再装：`set NEXLOAD_PYTHON=C:\Python312\python.exe` 后重跑安装脚本。
 
 `--workers 1` **不是建议，是硬性要求**：任务状态在内存里、SQLite 单写、WebSocket
 在一进程内广播。多 worker 会让进度推送连到错误的进程。

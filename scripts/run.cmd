@@ -16,10 +16,7 @@ chcp 65001 >nul
 cd /d "%~dp0.."
 
 if not exist "venv\Scripts\python.exe" (
-    echo [!] venv not found. Create it first:
-    echo     python -m venv venv
-    echo     venv\Scripts\activate
-    echo     pip install -e ".[dev]"
+    type "scripts\msg\need-install.txt"
     exit /b 1
 )
 

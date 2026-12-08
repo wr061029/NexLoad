@@ -6,6 +6,7 @@
 
 包含：app / alembic / docker / scripts / web（含已构建的 dist）
       README.md / pyproject.toml / alembic.ini / docker-compose.yml
+      requirements.txt / 一键安装.cmd / 启动.cmd
       .dockerignore / .gitignore / 空的 downloads/ / 启动说明.txt
 
 不含：tests（后端测试，用户不需要）、docs（内部审阅材料）、
@@ -32,11 +33,12 @@ DIRS = ["app", "alembic", "docker", "scripts", "web"]
 
 # 单个文件纳入
 FILES = ["README.md", "pyproject.toml", "alembic.ini", "docker-compose.yml",
+         "requirements.txt", "一键安装.cmd", "启动.cmd",
          ".dockerignore", ".gitignore"]
 
 # 任何层级命中这些目录名就跳过
 SKIP_DIRS = {"__pycache__", ".pytest_cache", "node_modules", ".venv", "venv",
-             ".git", ".tools", ".preview", ".tmp", "data", "logs"}
+             ".python", ".git", ".tools", ".preview", ".tmp", "data", "logs"}
 
 
 def copy_tree(source: pathlib.Path, target: pathlib.Path):
@@ -143,25 +145,29 @@ STARTUP = """NexLoad v0.2
       --build-arg BASE_IMAGE=docker.m.daocloud.io/library/python:3.12-slim .
 
 
-二、直接跑（Windows，需要 Python 3.11+）
-----------------------------------------
-1. 安装依赖：
-     pip install .
+二、直接跑（Windows，双击两次）
+-------------------------------
+1. 双击「一键安装.cmd」
 
-2. 启动：
-     scripts\\run.cmd
-   或者手动：
-     python -m uvicorn app.main:app --host 127.0.0.1 --port 8388 --workers 1
+   它会自己找一个 3.11 ~ 3.13 的 64 位 Python；一个都没有就问你一句，
+   然后把 Python 3.12 装进本项目的 .python 目录（不动系统 PATH、不改环境变量）。
+   接着建 venv、装依赖；PyPI 连不上会自动换清华 / 阿里镜像重试。
 
-3. 浏览器打开 http://127.0.0.1:8388
+   为什么必须 3.11 ~ 3.13：libtorrent（BT 引擎）只提供到 Python 3.13 的
+   预编译包。用 3.14 装会直接报 "No matching distribution found for
+   libtorrent"，整条安装中断，一个依赖都装不上 —— 不是这个项目的毛病，
+   是包还没跟上。别用系统里最新的那个 Python 硬装。
+
+2. 双击「启动.cmd」
+
+   浏览器打开 http://127.0.0.1:8388，首次启动会打印一个随机密码
+   （想自己定就先设 NEXLOAD_PASSWORD 环境变量）。
 
    注意：必须 --workers 1。任务队列、下载线程、BT session 都在进程内存里，
    多 worker 会让状态分裂。
 
    前端不用自己构建：web/dist 里已经是构建好的产物。
-
-   B 站下载需要 ffmpeg：放进系统 PATH，或把 ffmpeg.exe 放到项目的
-   .tools\\ 目录（Docker 镜像里已内置）。
+   ffmpeg 随 imageio-ffmpeg 装在 venv 里，B 站下载不用另外配 PATH。
 
 
 三、目录说明
@@ -210,6 +216,22 @@ STARTUP = """NexLoad v0.2
 - B 站：番剧 / 课程（PGC）不支持；4K / 8K / 杜比需要对应大会员权限；
   未登录最高 480P
 - 百度网盘：非会员网页端下载有体积上限；上传受账号策略限制
+
+
+七、装不上怎么办
+----------------
+- 报 No matching distribution found for libtorrent
+    当前 Python 是 3.14 或更高。删掉 venv 目录，重跑「一键安装.cmd」，
+    它会自动装一个 3.12 到 .python\\ 里。
+- 下载依赖卡住 / timeout
+    脚本会自动换清华、阿里云镜像重试；还不行就手动：
+      venv\\Scripts\\python.exe -m pip install -r requirements.txt ^
+        -i https://pypi.tuna.tsinghua.edu.cn/simple
+- 已经有 3.12 想复用自己的
+      set NEXLOAD_PYTHON=C:\\Python312\\python.exe
+    再跑「一键安装.cmd」。
+- 公司网络完全禁 pip
+    用第一部分 Docker 那条路，镜像里依赖都是现成的。
 """
 
 

@@ -2,7 +2,10 @@
 name = "nexload"
 version = "0.2.0"
 description = "NexLoad · 多协议离线下载管理器"
-requires-python = ">=3.11"
+# 上限卡在 3.14：libtorrent 只发到 cp313 的 wheel，3.14 上 pip 会报
+# "No matching distribution found for libtorrent"，整条 install 直接失败。
+# 写在这里是为了让 pip 早点报一句人话，而不是装到一半崩掉。
+requires-python = ">=3.11,<3.14"
 dependencies = [
     "requests>=2.32",
     "fastapi>=0.115",
