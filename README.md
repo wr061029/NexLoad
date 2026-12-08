@@ -10,6 +10,9 @@
 - **部署**：单密码 + 局域网白名单，Docker 单容器（nginx + uvicorn），一个端口 8653
 - **v0.2 新增**：B 站视频下载与扫码登录、文件移动、半透明背景
 
+> 📖 **不会装 / 不会用？先看 [使用指南（USAGE.md）](USAGE.md)**：
+> 一键安装 → 首次登录 → 每个页面怎么操作 → 设置项详解 → 常见问题，照着做就行。
+
 > **需要 Python 3.11 ~ 3.13（64 位）**：libtorrent 只发布到这个范围的预编译包，
 > 在 3.14 上 `pip install` 会直接报 `No matching distribution found`，一个依赖都装不上。
 > 拿到 zip 的人不用管这些 —— 双击「一键安装.cmd」，它会自己挑版本、缺就装、装不上就换镜像。
@@ -305,6 +308,8 @@ scripts\run.cmd
   且 PowerShell 5.1 会用 ANSI 码页读 UTF-8 无 BOM 的脚本，中文会乱码。
   `.cmd` 两个问题都没有（`install.ps1` 带 BOM 并由 `.cmd` 调用，绕开这两点）。
 - 已经有 3.12 不想让它再装：`set NEXLOAD_PYTHON=C:\Python312\python.exe` 后重跑安装脚本。
+
+装好之后怎么用（每个页面的操作、设置项含义、常见故障）见 **[使用指南 USAGE.md](USAGE.md)**。
 
 `--workers 1` **不是建议，是硬性要求**：任务状态在内存里、SQLite 单写、WebSocket
 在一进程内广播。多 worker 会让进度推送连到错误的进程。

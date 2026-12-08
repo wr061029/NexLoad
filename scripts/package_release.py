@@ -5,7 +5,7 @@
 
 
 包含：app / alembic / docker / scripts / web（含已构建的 dist）
-      README.md / pyproject.toml / alembic.ini / docker-compose.yml
+      README.md / USAGE.md / pyproject.toml / alembic.ini / docker-compose.yml
       requirements.txt / 一键安装.cmd / 启动.cmd
       .dockerignore / .gitignore / 空的 downloads/ / 启动说明.txt
 
@@ -32,8 +32,8 @@ PREFIX = "NexLoad-v0.2"
 DIRS = ["app", "alembic", "docker", "scripts", "web"]
 
 # 单个文件纳入
-FILES = ["README.md", "pyproject.toml", "alembic.ini", "docker-compose.yml",
-         "requirements.txt", "一键安装.cmd", "启动.cmd",
+FILES = ["README.md", "USAGE.md", "pyproject.toml", "alembic.ini",
+         "docker-compose.yml", "requirements.txt", "一键安装.cmd", "启动.cmd",
          ".dockerignore", ".gitignore"]
 
 # 任何层级命中这些目录名就跳过
@@ -107,6 +107,9 @@ STARTUP = """NexLoad v0.2
 =============
 
 自托管的离线下载管理器（HTTP / BT / B 站 / 百度网盘 / FTP / SFTP）
+
+每个页面怎么操作、设置项什么意思、常见故障怎么处理，都在同目录的
+USAGE.md 里（GitHub 上也能直接看）。这份文件只讲怎么把它跑起来。
 
 
 一、Docker 跑（推荐）
