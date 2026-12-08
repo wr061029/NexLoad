@@ -1,0 +1,11 @@
+# 换行符规则。
+#
+# *.sh 必须是 LF：如果是 CRLF，shebang 会变成 "#!/usr/bin/env bash\r"，
+# Linux 上执行直接报 bad interpreter / exec format error。
+# 这里钉死 eol=lf，不管提交者在什么系统上、autocrlf 开没开，仓库里和
+# 检出来的都是 LF。
+#
+# .cmd 故意不写规则：仓库里一直是 LF，Windows 下实测能正常跑，
+# 加规则反而会让首次检出产生一片无意义的 diff。
+*.sh text eol=lf
+*.service text eol=lf
