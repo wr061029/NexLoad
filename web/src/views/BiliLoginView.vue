@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import QRCode from 'qrcode'
 
 import { api } from '../api'
+import { notifyBiliLoginChanged } from '../bilisync'
 import type { BiliUser } from '../types'
 
 const router = useRouter()
@@ -75,6 +76,8 @@ function poll(key: string) {
         status.value = 'success'
         qrImage.value = ''
         user.value = result.user || null
+        // 别的标签页 / 窗口里的设置页不会自己去问后端，得主动通知一声
+        notifyBiliLoginChanged()
         stopTimers()
         redirectTimer = window.setTimeout(() => {
           router.replace({ name: 'settings' })

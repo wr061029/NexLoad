@@ -21,6 +21,8 @@ vi.mock('../../api', () => ({
     uploadThemeImage: vi.fn(),
     deleteThemeImage: vi.fn(),
     testMail: vi.fn(),
+    biliLoginState: vi.fn(),
+    biliLogout: vi.fn(),
   },
 }))
 
@@ -88,6 +90,7 @@ describe('SettingsView', () => {
       ...structuredClone(SETTINGS),
       ...(values as object),
     }))
+    mocked.biliLoginState.mockResolvedValue({ logged_in: false, user: null })
     mocked.listThemeImages.mockResolvedValue({ items: [] })
     mocked.testMirror.mockResolvedValue({
       prefix: 'https://gh-proxy.com/',
@@ -414,5 +417,28 @@ describe('SettingsView', () => {
                        'mail_to', 'mail_batch_window']) {
       expect(payload).toHaveProperty(key)
     }
+  })
+
+  // B 站扫码是在手机上确认的：确认完回到设置页，这边必须自己重新问一次后端。
+  // 以前只有重新挂载（硬刷新）才会拉，页面就停在「未登录」上。
+  it('窗口重新聚焦时重新拉 B 站登录态，不用硬刷新', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('未登录')
+
+    // 模拟另一处刚扫码成功：后端此刻已经变成已登录
+    mocked.biliLoginState.mockResolvedValue({
+      logged_in: true,
+      user: { mid: 1, name: '药房间里', face: '', vip: false },
+    })
+    const callsBefore = mocked.biliLoginState.mock.calls.length
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+
+    expect(mocked.biliLoginState.mock.calls.length).toBeGreaterThan(callsBefore)
+    expect(wrapper.text()).toContain('药房间里')
+
+    wrapper.unmount()
   })
 })

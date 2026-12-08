@@ -36,6 +36,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   const res = await fetch(path, {
     credentials: 'include',
+    // 状态类接口一律不碰 HTTP 缓存：扫码登录后设置页必须读到刚写进去的值，
+    // 被浏览器缓存住的时候页面会一直停在「未登录」。
+    cache: 'no-store',
     ...init,
     headers: { ...headers, ...((init.headers as Record<string, string>) || {}) },
   })

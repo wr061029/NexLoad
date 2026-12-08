@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 
 import { api, ApiError } from '../api'
+import { notifyBiliLoginChanged, onBiliLoginChanged } from '../bilisync'
 import NavIcon from '../components/NavIcon.vue'
 import { COLOR_THEMES, setBackground, setColor } from '../theme'
 import type { BiliUser, MirrorTestResult, Settings, ThemeImage } from '../types'
@@ -29,11 +30,32 @@ const newPassword = ref('')
 const confirmPassword = ref('')
 const changingPassword = ref(false)
 
+// 登录态是"外面在变"的东西：扫码是在手机上确认的，别的标签页也可能刚登录/退出。
+// 所以除了进页面拉一次，页面重新可见、窗口重新聚焦、别的页面广播时都要补拉一次，
+// 否则这边会一直停在「未登录」，非得硬刷新才更新。
+let offBiliSync: (() => void) | null = null
+
 onMounted(() => {
   load()
   loadImages()
   loadBili()
+
+  window.addEventListener('focus', loadBili)
+  document.addEventListener('visibilitychange', onBecomeVisible)
+  offBiliSync = onBiliLoginChanged(loadBili)
 })
+
+onBeforeUnmount(() => {
+  window.removeEventListener('focus', loadBili)
+  document.removeEventListener('visibilitychange', onBecomeVisible)
+  offBiliSync?.()
+  offBiliSync = null
+})
+
+/** 从别的标签页切回来时不一定有 focus 事件，visibilitychange 更可靠。 */
+function onBecomeVisible() {
+  if (document.visibilityState === 'visible') loadBili()
+}
 
 async function loadBili() {
   try {
@@ -52,6 +74,8 @@ async function logoutBili() {
   try {
     await api.biliLogout()
     bili.value = { loggedIn: false, user: null }
+    // 别的标签页也要立刻变回「未登录」，不然它们还显示着账号卡片
+    notifyBiliLoginChanged()
     ElMessage.success('已退出 B 站登录')
   } catch (e) {
     ElMessage.error(e instanceof ApiError ? e.message : '退出失败')
