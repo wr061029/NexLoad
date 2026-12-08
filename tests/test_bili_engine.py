@@ -239,7 +239,7 @@ def test_pick_streams_raises_when_no_video():
 
 # --------------------------------------------------------------------- 解析页面
 
-def _patch_api(monkeypatch, playurl_payload):
+def _patch_api(monkeypatch, playurl_payload, seen=None):
     view = {
         "bvid": "BV1GJ411x7h7", "aid": 80433022, "title": " 标题 ",
         "duration": 213,
@@ -252,10 +252,16 @@ def _patch_api(monkeypatch, playurl_payload):
 
     def fake(url, params=None, cookie="", session=None):
         if "web-interface/nav" in url:
+            if seen is not None:
+                seen["nav"] = cookie
             return nav
         if "web-interface/view" in url:
+            if seen is not None:
+                seen["view"] = cookie
             return {"code": 0, "data": view}
         if "playurl" in url:
+            if seen is not None:
+                seen["playurl"] = cookie
             return playurl_payload
         raise AssertionError("意外的请求：%s" % url)
 
@@ -293,6 +299,21 @@ def test_probe_marks_quality_capped(monkeypatch):
     info = bili.probe("BV1GJ411x7h7", qn=127)
     assert info["quality"] == 32
     assert info["quality_capped"] is True
+
+
+def test_probe_sends_cookie_to_playurl(monkeypatch):
+    """playurl 是按 Cookie 判身份的，签名（w_rid）只防篡改、不代表你是谁。
+
+    这条回归盯的是「明明登录了，解析出来还是 480P」：请求没带 Cookie 时
+    B 站就按匿名发 480P，qn 写多少都没用。
+    """
+    seen = {}
+    _patch_api(monkeypatch, _playurl_ok(), seen=seen)
+
+    bili.probe("BV1GJ411x7h7", qn=80, cookie="SESSDATA=secret; bili_jct=token")
+
+    assert seen["view"] == "SESSDATA=secret; bili_jct=token"
+    assert seen["playurl"] == "SESSDATA=secret; bili_jct=token"
 
 
 def test_probe_surfaces_login_hint(monkeypatch):

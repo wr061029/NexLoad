@@ -384,10 +384,13 @@ def fetch_view(bvid=None, aid=None, cookie="", session=None):
     return payload["data"]
 
 
-def fetch_playurl(signer, aid, cid, qn):
+def fetch_playurl(signer, aid, cid, qn, cookie="", session=None):
     """要 DASH 流（fnval=16）。
 
     qn 只是"我想要什么"，实际给什么看账号 —— 不假装能越过登录。
+
+    **Cookie 必须跟着这个请求走**：playurl 是按 Cookie 判身份的，不带 Cookie
+    就是匿名请求，qn 传 120 也只发 480P。签名（w_rid）只是防篡改，不代表身份。
     """
     params = {
         "avid": aid,
@@ -398,7 +401,7 @@ def fetch_playurl(signer, aid, cid, qn):
         "fourk": "1",
     }
     url = API + "/x/player/wbi/playurl?" + signer.sign(params)
-    payload = _api_json(url)
+    payload = _api_json(url, cookie=cookie, session=session)
 
     if payload.get("code") != 0:
         code = payload.get("code")
@@ -525,7 +528,8 @@ def probe(text, page=1, qn=None, cookie="", session=None):
 
     wanted = qn or (DEFAULT_QN_LOGGED_IN if cookie else DEFAULT_QN_ANON)
     signer = WbiSigner(cookie=cookie, session=session)
-    data = fetch_playurl(signer, view.get("aid"), cid, wanted)
+    data = fetch_playurl(signer, view.get("aid"), cid, wanted,
+                         cookie=cookie, session=session)
 
     dash = data.get("dash")
     if not dash:
